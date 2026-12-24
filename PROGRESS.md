@@ -1,0 +1,18 @@
+# JobMatch Build Progress
+
+## Environment Notes
+- Cloud sandbox with pre-installed Android SDK (`/opt/android-sdk`: platforms 34, 35, 36; build-tools 33.0.2, 34.0.0, 35.0.0), JDK 21, Gradle 8.13 wrapper.
+- Maven Central (`repo1.maven.org`) returned HTTP 429 from the shared sandbox IP; `settings.gradle.kts` prioritizes Google's Maven Central mirror (`https://maven-central.storage-download.googleapis.com/maven2/`) ahead of `mavenCentral()`.
+- No Android emulator installed in sandbox; emulator tests will be skipped and noted in `MORNING_REPORT.md`.
+
+## Milestones
+- [x] **Milestone 1**: Project setup, navigation, Room, Demo Mode. Debug APK builds. (+ GitHub Actions CI workflow)
+  - Verified: `./gradlew testDebugUnitTest assembleDebug` passed (3 unit tests passed, `app-debug.apk` built).
+- [ ] **Milestone 2**: Resume upload, parsing, editable profile.
+- [ ] **Milestone 3**: Adzuna and Remotive, job list and detail.
+- [ ] **Milestone 4**: Local scoring with metrics.
+- [ ] **Milestone 5**: Gemini extraction and scoring with fallback.
+- [ ] **Milestone 6**: Daily worker and notifications.
+- [ ] **Milestone 7**: Remaining sources, filters, tracker, insights.
+- [ ] **Milestone 8**: Application help and Action Center.
+- [ ] **Milestone 9**: Tests, polish, README, release APK, MORNING_REPORT.md.

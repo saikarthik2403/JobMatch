@@ -1,0 +1,82 @@
+package com.jobmatch.app.di
+
+import android.content.Context
+import androidx.room.Room
+import com.jobmatch.app.core.security.KeystoreCrypto
+import com.jobmatch.app.core.security.SecretCipher
+import com.jobmatch.app.data.local.JobMatchDatabase
+import com.jobmatch.app.data.local.dao.ActionTaskDao
+import com.jobmatch.app.data.local.dao.AiScoreCacheDao
+import com.jobmatch.app.data.local.dao.AnswerBankDao
+import com.jobmatch.app.data.local.dao.JobDao
+import com.jobmatch.app.data.local.dao.ProfileDao
+import com.jobmatch.app.data.local.dao.RunLogDao
+import com.jobmatch.app.data.local.dao.TailoredApplicationDao
+import com.jobmatch.app.data.local.dao.TrackerDao
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient {
+        val logging = HttpLoggingInterceptor().apply {
+            redactHeader("x-goog-api-key")
+            redactHeader("X-RapidAPI-Key")
+            level = HttpLoggingInterceptor.Level.BASIC
+        }
+        return OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .addInterceptor(logging)
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): JobMatchDatabase =
+        Room.databaseBuilder(
+            context,
+            JobMatchDatabase::class.java,
+            "jobmatch.db"
+        ).fallbackToDestructiveMigration(false).build()
+
+    @Provides fun provideProfileDao(db: JobMatchDatabase): ProfileDao = db.profileDao()
+    @Provides fun provideJobDao(db: JobMatchDatabase): JobDao = db.jobDao()
+    @Provides fun provideTrackerDao(db: JobMatchDatabase): TrackerDao = db.trackerDao()
+    @Provides fun provideAnswerBankDao(db: JobMatchDatabase): AnswerBankDao = db.answerBankDao()
+    @Provides fun provideActionTaskDao(db: JobMatchDatabase): ActionTaskDao = db.actionTaskDao()
+    @Provides fun provideRunLogDao(db: JobMatchDatabase): RunLogDao = db.runLogDao()
+    @Provides fun provideAiScoreCacheDao(db: JobMatchDatabase): AiScoreCacheDao = db.aiScoreCacheDao()
+    @Provides fun provideTailoredApplicationDao(db: JobMatchDatabase): TailoredApplicationDao = db.tailoredApplicationDao()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class SecurityModule {
+    @Binds
+    @Singleton
+    abstract fun bindSecretCipher(impl: KeystoreCrypto): SecretCipher
+}
