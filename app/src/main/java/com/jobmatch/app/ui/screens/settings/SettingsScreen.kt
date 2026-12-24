@@ -154,15 +154,23 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
-                        onClick = {
-                            viewModel.saveAdzunaKeys(adzunaIdInput, adzunaKeyInput)
-                            adzunaIdInput = ""
-                            adzunaKeyInput = ""
-                        },
-                        enabled = adzunaIdInput.isNotBlank() && adzunaKeyInput.isNotBlank()
-                    ) {
-                        Text("Save Adzuna Credentials")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.saveAdzunaKeys(adzunaIdInput, adzunaKeyInput)
+                                adzunaIdInput = ""
+                                adzunaKeyInput = ""
+                            },
+                            enabled = adzunaIdInput.isNotBlank() && adzunaKeyInput.isNotBlank()
+                        ) {
+                            Text("Save Adzuna")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.testAdzunaConnection(adzunaIdInput, adzunaKeyInput) },
+                            enabled = !state.isTesting
+                        ) {
+                            Text("Test Adzuna")
+                        }
                     }
 
                     OutlinedTextField(

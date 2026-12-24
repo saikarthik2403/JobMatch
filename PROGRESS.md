@@ -10,7 +10,8 @@
   - Verified: `./gradlew testDebugUnitTest assembleDebug` passed (3 unit tests passed, `app-debug.apk` built).
 - [x] **Milestone 2**: Resume upload, parsing, editable profile.
   - Verified: PDF (PdfBox-Android), DOCX (`word/document.xml`), plain text parsing, PII sanitizer (`TextSanitizer`), editable Profile with experience/education management and rescoring trigger; 7 unit tests passing.
-- [ ] **Milestone 3**: Adzuna and Remotive, job list and detail.
+- [x] **Milestone 3**: Adzuna and Remotive, job list and detail.
+  - Verified: `JobSource` interface, `AdzunaSource` (100/day cap, attribution, Test button), `RemotiveSource` (4/day cap, linkback), `JobDeduplicator` (normalized title+company+location keeping longest description); 10 unit tests passing.
 - [ ] **Milestone 4**: Local scoring with metrics.
 - [ ] **Milestone 5**: Gemini extraction and scoring with fallback.
 - [ ] **Milestone 6**: Daily worker and notifications.

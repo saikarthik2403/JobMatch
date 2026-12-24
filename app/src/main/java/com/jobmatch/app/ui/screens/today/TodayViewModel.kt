@@ -86,12 +86,11 @@ class TodayViewModel @Inject constructor(
             isRefreshing.value = true
             refreshMessage.value = null
             runCatching {
-                if (uiState.value.demoModeEnabled || uiState.value.jobs.isEmpty()) {
-                    jobRepository.refreshDemoMode()
-                    refreshMessage.value = "Demo refresh complete"
-                } else {
-                    refreshMessage.value = "Live sources will sync after Milestone 3"
-                }
+                val summary = jobRepository.refreshLiveOrDemo()
+                val errNote = if (summary.sourceErrors.isNotEmpty()) {
+                    " (${summary.sourceErrors.size} source warning)"
+                } else ""
+                refreshMessage.value = "Fetched ${summary.fetchedCount} jobs • ${summary.newSavedCount} new$errNote"
             }.onFailure { err ->
                 refreshMessage.value = err.message ?: "Refresh failed"
             }
