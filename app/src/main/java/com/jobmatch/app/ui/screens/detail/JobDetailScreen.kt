@@ -20,13 +20,20 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.PeopleOutline
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -36,12 +43,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -61,10 +71,12 @@ fun JobDetailScreen(
     onOpenActionCenter: () -> Unit,
     viewModel: JobDetailViewModel = hiltViewModel()
 ) {
-    val job by viewModel.job.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var showApplyConfirmDialog by remember { mutableStateOf(false) }
-    var infoDialogMessage by remember { mutableStateOf<String?>(null) }
+    var showTailorDialog by remember { mutableStateOf(false) }
+    var showMessagesDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -76,7 +88,7 @@ fun JobDetailScreen(
                     }
                 },
                 actions = {
-                    job?.let { current ->
+                    state.job?.let { current ->
                         IconButton(onClick = viewModel::markSaved) {
                             Icon(
                                 imageVector = if (current.trackerStatus == TrackerStatus.SAVED) {
@@ -92,7 +104,7 @@ fun JobDetailScreen(
             )
         }
     ) { padding ->
-        val current = job
+        val current = state.job
         if (current == null) {
             LoadingStateView(modifier = Modifier.padding(padding))
             return@Scaffold
@@ -106,6 +118,13 @@ fun JobDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            state.statusMessage?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+            }
+            if (state.isPreparing) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -206,18 +225,34 @@ fun JobDetailScreen(
             ) {
                 OutlinedButton(
                     onClick = {
-                        infoDialogMessage = "Tailored resume drafting and PDF export will be unlocked in Milestone 8. You can manage your Answer Bank in Action Center now."
+                        if (state.tailored == null) viewModel.prepareTailoredAndMessages()
+                        showTailorDialog = true
                     },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Tailor resume")
                 }
                 OutlinedButton(
-                    onClick = onOpenActionCenter,
+                    onClick = {
+                        if (state.tailored == null) viewModel.prepareTailoredAndMessages()
+                        showMessagesDialog = true
+                    },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Write messages")
                 }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val searchUrl = "https://www.linkedin.com/search/results/people/?keywords=${Uri.encode(current.company)}"
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl))) }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.PeopleOutline, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Find Referrals at ${current.company} (Browser)")
             }
 
             Button(
@@ -227,8 +262,6 @@ fun JobDetailScreen(
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             showApplyConfirmDialog = true
-                        }.onFailure {
-                            infoDialogMessage = "Could not open URL: $url"
                         }
                     }
                 },
@@ -256,6 +289,129 @@ fun JobDetailScreen(
         }
     }
 
+    if (showTailorDialog) {
+        val tailored = state.tailored
+        AlertDialog(
+            onDismissRequest = { showTailorDialog = false },
+            title = { Text("Tailored Resume Preview") },
+            text = {
+                if (tailored == null || state.isPreparing) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Reordering & rewording your existing facts...")
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Changes Made (Zero Fabricated Facts):", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        tailored.changeLog.forEach { ch ->
+                            Text("• $ch", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Text("Summary:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        Text(tailored.tailoredSummary, style = MaterialTheme.typography.bodyMedium)
+                        Text("Reordered Skills:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        Text(tailored.reorderedSkills.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                        if (tailored.tailoredBullets.isNotEmpty()) {
+                            Text("Top Bullets:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                            tailored.tailoredBullets.forEach { b ->
+                                Text("• $b", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (tailored != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!tailored.isApproved) {
+                            Button(onClick = viewModel::approveTailored) {
+                                Icon(Icons.Outlined.CheckCircle, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Approve")
+                            }
+                        } else {
+                            Button(onClick = { viewModel.exportTailoredPdf(context) }) {
+                                Icon(Icons.Outlined.PictureAsPdf, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Export PDF")
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTailorDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showMessagesDialog) {
+        val tailored = state.tailored
+        var tab by remember { mutableIntStateOf(0) }
+        val labels = listOf("Cover Letter", "Referral", "Hiring Manager")
+        AlertDialog(
+            onDismissRequest = { showMessagesDialog = false },
+            title = { Text("Application Messages") },
+            text = {
+                if (tailored == null || state.isPreparing) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Drafting messages from your profile...")
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    val activeText = when (tab) {
+                        0 -> tailored.coverLetter
+                        1 -> tailored.referralMessage
+                        else -> tailored.hiringManagerEmail
+                    }
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            labels.forEachIndexed { i, lbl ->
+                                FilterChip(
+                                    selected = tab == i,
+                                    onClick = { tab = i },
+                                    label = { Text(lbl) }
+                                )
+                            }
+                        }
+                        Text(activeText, style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(activeText))
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copy")
+                            }
+                            Button(onClick = {
+                                val jobTitle = state.job?.title ?: "Application"
+                                val company = state.job?.company ?: ""
+                                val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                    data = Uri.parse("mailto:")
+                                    putExtra(Intent.EXTRA_SUBJECT, "$jobTitle at $company")
+                                    putExtra(Intent.EXTRA_TEXT, activeText)
+                                }
+                                runCatching { context.startActivity(mailIntent) }
+                            }) {
+                                Icon(Icons.Outlined.Email, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Open Email App")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMessagesDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
     if (showApplyConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showApplyConfirmDialog = false },
@@ -272,19 +428,6 @@ fun JobDetailScreen(
             dismissButton = {
                 TextButton(onClick = { showApplyConfirmDialog = false }) {
                     Text("Not yet")
-                }
-            }
-        )
-    }
-
-    infoDialogMessage?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { infoDialogMessage = null },
-            title = { Text("Application Help") },
-            text = { Text(msg) },
-            confirmButton = {
-                TextButton(onClick = { infoDialogMessage = null }) {
-                    Text("OK")
                 }
             }
         )

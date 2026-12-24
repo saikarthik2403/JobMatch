@@ -21,5 +21,6 @@
   - Verified: `DailyJobSyncWorker` (`HiltWorker`), `WorkScheduler` (network-constrained daily periodic work), `BootCompletedReceiver`, `NotificationHelper`, 30-day unsaved job cleanup; 20 unit tests passing (including Robolectric WorkManager + Room retention tests).
 - [x] **Milestone 7**: Remaining sources, filters, tracker, insights.
   - Verified: `GreenhouseSource`, `LeverSource`, `AshbySource` (editable verified boards), `ArbeitnowSource`, `JSearchSource` (off by default, 6/day cap, Test button), experience filter, JSON export; 25 unit tests passing.
-- [ ] **Milestone 8**: Application help and Action Center.
+- [x] **Milestone 8**: Application help and Action Center.
+  - Verified: `ApplicationHelper`, `ResumePdfExporter` (on-device PDF export re-attaching contact details), `JobDetailScreen` tailor diff/approval + message drafting + LinkedIn referral browser link, `ActionCenterScreen` (Review Queue 80+ max 3/day, Suggested Tasks max 6, Recruiter Reply Helper + Tracker/Calendar intents, Answer Bank), "While You Were Away" home summary; `./gradlew testDebugUnitTest assembleDebug` passed.
 - [ ] **Milestone 9**: Tests, polish, README, release APK, MORNING_REPORT.md.

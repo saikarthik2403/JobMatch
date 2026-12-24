@@ -19,11 +19,14 @@ import com.jobmatch.app.data.remote.JobSource
 import com.jobmatch.app.data.remote.JobSourceFetchResult
 import com.jobmatch.app.data.remote.gemini.AiBatchOutcome
 import com.jobmatch.app.data.remote.gemini.GeminiService
+import com.jobmatch.app.domain.application.ApplicationHelper
+import com.jobmatch.app.domain.application.RecruiterReplyAnalysis
 import com.jobmatch.app.domain.dedup.JobDeduplicator
 import com.jobmatch.app.domain.model.ActionTask
 import com.jobmatch.app.domain.model.AnswerBankEntry
 import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.RunLogEntry
+import com.jobmatch.app.domain.model.TailoredApplication
 import com.jobmatch.app.domain.model.TrackerStatus
 import com.jobmatch.app.domain.model.UserProfile
 import com.jobmatch.app.domain.scoring.LocalJobExtractor
@@ -36,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
@@ -83,6 +87,7 @@ class JobRepository @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val jobSources: Set<@JvmSuppressWildcards JobSource>,
     private val geminiService: GeminiService,
+    private val applicationHelper: ApplicationHelper,
     private val json: Json
 ) {
     fun observeAllJobs(): Flow<List<JobPosting>> = combine(
@@ -117,6 +122,84 @@ class JobRepository @Inject constructor(
     fun observeActionTasks(): Flow<List<ActionTask>> =
         actionTaskDao.observeAll().map { list -> list.map { it.toDomain() } }
 
+    fun observeAllTailoredApplications(): Flow<List<TailoredApplication>> =
+        tailoredApplicationDao.observeAll().map { list -> list.map { it.toDomain(json) } }
+
+    fun observeTailoredApplication(jobId: String): Flow<TailoredApplication?> =
+        tailoredApplicationDao.observeForJob(jobId).map { it?.toDomain(json) }
+
+    suspend fun prepareTailoredApplication(jobId: String): TailoredApplication? {
+        val job = jobDao.getJobById(jobId)?.toDomain(json) ?: return null
+        val profile = profileRepository.getProfile() ?: return null
+        val settings = preferencesRepository.settingsFlow.first()
+        val geminiKey = preferencesRepository.getGeminiApiKey()
+        val tailored = applicationHelper.buildTailoredApplication(
+            job = job,
+            profile = profile,
+            geminiKey = geminiKey,
+            model = settings.selectedGeminiModel
+        )
+        tailoredApplicationDao.upsert(tailored.toEntity(json))
+        return tailored
+    }
+
+    suspend fun approveTailoredApplication(jobId: String) {
+        val existing = tailoredApplicationDao.getForJob(jobId)?.toDomain(json) ?: return
+        tailoredApplicationDao.upsert(existing.copy(isApproved = true).toEntity(json))
+    }
+
+    suspend fun analyzeRecruiterReply(
+        recruiterMessage: String,
+        jobTitle: String,
+        company: String
+    ): RecruiterReplyAnalysis {
+        val profile = profileRepository.getProfile()
+        val settings = preferencesRepository.settingsFlow.first()
+        val geminiKey = preferencesRepository.getGeminiApiKey()
+        return applicationHelper.analyzeRecruiterReply(
+            recruiterMessage = recruiterMessage,
+            jobTitle = jobTitle,
+            company = company,
+            profile = profile,
+            geminiKey = geminiKey,
+            model = settings.selectedGeminiModel
+        )
+    }
+
+    suspend fun prepareDailyReviewQueue(maxPerDay: Int = 3) {
+        val profile = profileRepository.getProfile() ?: return
+        val startOfToday = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val existingTailored = tailoredApplicationDao.observeAll().first()
+        val createdToday = existingTailored.count { it.createdAtEpochMs >= startOfToday }
+        val remaining = (maxPerDay - createdToday).coerceAtLeast(0)
+        if (remaining == 0) return
+
+        val existingIds = existingTailored.map { it.jobId }.toSet()
+        val candidates = jobDao.getAllJobsOnce()
+            .map { it.toDomain(json) }
+            .filter { it.matchScore >= 80 && !existingIds.contains(it.id) }
+            .sortedByDescending { it.matchScore }
+            .take(remaining)
+
+        val settings = preferencesRepository.settingsFlow.first()
+        val geminiKey = preferencesRepository.getGeminiApiKey()
+        for (job in candidates) {
+            val tailored = applicationHelper.buildTailoredApplication(
+                job = job,
+                profile = profile,
+                geminiKey = geminiKey,
+                model = settings.selectedGeminiModel
+            )
+            tailoredApplicationDao.upsert(tailored.toEntity(json))
+        }
+
+        val allJobs = jobDao.getAllJobsOnce().map { it.toDomain(json) }
+        val suggested = applicationHelper.generateSuggestedTasks(allJobs)
+        if (suggested.isNotEmpty()) {
+            actionTaskDao.upsertAll(suggested.map { it.toEntity() })
+        }
+    }
+
     suspend fun enableDemoModeAndSeed() {
         val now = System.currentTimeMillis()
         preferencesRepository.setDemoMode(true)
@@ -132,6 +215,7 @@ class JobRepository @Inject constructor(
         }
         actionTaskDao.upsertAll(DemoDataProvider.sampleActionTasks(now).map { it.toEntity() })
         runLogDao.insertAll(DemoDataProvider.sampleRunLogs(now))
+        prepareDailyReviewQueue(maxPerDay = 3)
     }
 
     suspend fun refreshLiveOrDemo(): SyncSummary {
@@ -288,6 +372,7 @@ class JobRepository @Inject constructor(
 
         // Prune unsaved jobs older than 30 days
         jobDao.deleteUnsavedOlderThan(now - 30L * 86_400_000L)
+        prepareDailyReviewQueue(maxPerDay = 3)
 
         val currentToday = jobDao.getAllJobsOnce().map { it.toDomain(json) }.filter { it.isNewToday }
         val minScore = profile?.minMatchScore ?: 60

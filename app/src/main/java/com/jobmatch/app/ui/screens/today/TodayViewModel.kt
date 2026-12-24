@@ -9,6 +9,7 @@ import com.jobmatch.app.data.repository.ProfileRepository
 import com.jobmatch.app.domain.model.ActionTask
 import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.RunLogEntry
+import com.jobmatch.app.domain.model.TailoredApplication
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +24,7 @@ data class TodayUiState(
     val strongMatchesCount: Int = 0,
     val aboveMinCount: Int = 0,
     val topScore: Int = 0,
+    val draftsReadyCount: Int = 0,
     val pendingTasksCount: Int = 0,
     val minMatchScore: Int = 60,
     val demoModeEnabled: Boolean = false,
@@ -44,6 +46,7 @@ class TodayViewModel @Inject constructor(
     val uiState: StateFlow<TodayUiState> = combine(
         jobRepository.observeTodayJobs(),
         jobRepository.observeActionTasks(),
+        jobRepository.observeAllTailoredApplications(),
         jobRepository.observeRunLogs(),
         profileRepository.observeProfile(),
         preferencesRepository.settingsFlow,
@@ -55,11 +58,13 @@ class TodayViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         val tasks = values[1] as List<ActionTask>
         @Suppress("UNCHECKED_CAST")
-        val logs = values[2] as List<RunLogEntry>
-        val profile = values[3] as com.jobmatch.app.domain.model.UserProfile?
-        val settings = values[4] as AppSettings
-        val refreshing = values[5] as Boolean
-        val msg = values[6] as String?
+        val tailored = values[2] as List<TailoredApplication>
+        @Suppress("UNCHECKED_CAST")
+        val logs = values[3] as List<RunLogEntry>
+        val profile = values[4] as com.jobmatch.app.domain.model.UserProfile?
+        val settings = values[5] as AppSettings
+        val refreshing = values[6] as Boolean
+        val msg = values[7] as String?
 
         val minScore = profile?.minMatchScore ?: 60
         val sorted = jobs.sortedByDescending { it.matchScore }
@@ -68,6 +73,7 @@ class TodayViewModel @Inject constructor(
             strongMatchesCount = sorted.count { it.matchScore >= 80 },
             aboveMinCount = sorted.count { it.matchScore >= minScore },
             topScore = sorted.maxOfOrNull { it.matchScore } ?: 0,
+            draftsReadyCount = tailored.count { !it.isApproved },
             pendingTasksCount = tasks.count { !it.isCompleted },
             minMatchScore = minScore,
             demoModeEnabled = settings.demoModeEnabled,

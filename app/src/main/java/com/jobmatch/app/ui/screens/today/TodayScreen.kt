@@ -80,7 +80,7 @@ fun TodayScreen(
                         }
                     }
                     Text(
-                        text = "${state.aboveMinCount} new matches ≥ ${state.minMatchScore} • Top score ${state.topScore} • ${state.pendingTasksCount} action tasks waiting",
+                        text = "${state.aboveMinCount} new matches ≥ ${state.minMatchScore} • ${state.draftsReadyCount} drafts ready • ${state.pendingTasksCount} tasks waiting (top ${state.topScore})",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )

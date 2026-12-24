@@ -1,24 +1,35 @@
 package com.jobmatch.app.ui.screens.action
 
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -46,14 +58,66 @@ fun ActionCenterScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
     var editingAnswer by remember { mutableStateOf<AnswerBankEntry?>(null) }
+    var showAddAnswer by remember { mutableStateOf(false) }
     var copiedLabel by remember { mutableStateOf<String?>(null) }
+
+    var recruiterMessage by remember { mutableStateOf("") }
+    var replyCompany by remember { mutableStateOf("") }
+    var replyRole by remember { mutableStateOf("") }
+    var selectedTrackedJobId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        state.statusMessage?.let { msg ->
+            item {
+                Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+
+        if (state.reviewQueue.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Review Queue (80+ Matches, max 3/day)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            items(state.reviewQueue, key = { "rq_${it.job.id}" }) { item ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${item.job.title} • ${item.job.company}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Score ${item.job.matchScore}/100 • ${if (item.tailored.isApproved) "Approved" else "Draft ready for approval"}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        Button(onClick = { onJobClick(item.job.id) }) {
+                            Text("Review")
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(
                 text = "Suggested Tasks (up to 6)",
@@ -105,23 +169,139 @@ fun ActionCenterScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Answer Bank (On-Device Only)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Never sent to AI. Tap copy to paste into application forms.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                copiedLabel?.let { lbl ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Copied $lbl to clipboard",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
+                        text = "Recruiter Reply Helper",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    Text(
+                        text = "Paste a recruiter's email or message to draft a reply, update your tracker, or add an interview to your calendar.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (state.trackedJobs.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.trackedJobs.take(3).forEach { tracked ->
+                                FilterChip(
+                                    selected = selectedTrackedJobId == tracked.id,
+                                    onClick = {
+                                        selectedTrackedJobId = tracked.id
+                                        replyCompany = tracked.company
+                                        replyRole = tracked.title
+                                    },
+                                    label = { Text(tracked.company) }
+                                )
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = replyCompany,
+                            onValueChange = { replyCompany = it },
+                            label = { Text("Company") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = replyRole,
+                            onValueChange = { replyRole = it },
+                            label = { Text("Role") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = recruiterMessage,
+                        onValueChange = { recruiterMessage = it },
+                        label = { Text("Paste recruiter message") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = { viewModel.analyzeRecruiterMessage(recruiterMessage, replyRole, replyCompany) },
+                        enabled = recruiterMessage.isNotBlank() && !state.isAnalyzingReply
+                    ) {
+                        Text(if (state.isAnalyzingReply) "Drafting..." else "Draft Reply & Detect Interview")
+                    }
+                    if (state.isAnalyzingReply) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+
+                    state.replyAnalysis?.let { analysis ->
+                        Text("Suggested Reply:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        Text(analysis.draftReply, style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(analysis.draftReply))
+                                copiedLabel = "Recruiter Reply"
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copy")
+                            }
+                            selectedTrackedJobId?.let { jid ->
+                                AssistChip(
+                                    onClick = {
+                                        viewModel.confirmTrackerUpdateFromReply(
+                                            jid,
+                                            analysis.suggestedStatus,
+                                            analysis.interviewNotes
+                                        )
+                                    },
+                                    label = { Text("Mark ${analysis.suggestedStatus.label}") }
+                                )
+                            }
+                            if (analysis.hasInterview) {
+                                OutlinedButton(onClick = {
+                                    val calIntent = Intent(Intent.ACTION_INSERT).apply {
+                                        data = CalendarContract.Events.CONTENT_URI
+                                        putExtra(CalendarContract.Events.TITLE, analysis.interviewTitle)
+                                        putExtra(CalendarContract.Events.DESCRIPTION, analysis.interviewNotes)
+                                    }
+                                    runCatching { context.startActivity(calIntent) }
+                                }) {
+                                    Icon(Icons.Outlined.CalendarToday, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Add Interview")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Answer Bank (On-Device Only)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Never sent to AI. Tap copy to paste into forms.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    copiedLabel?.let { lbl ->
+                        Text(
+                            text = "Copied $lbl to clipboard",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+                TextButton(onClick = { showAddAnswer = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add")
                 }
             }
         }
@@ -169,14 +349,37 @@ fun ActionCenterScreen(
                 Button(onClick = {
                     viewModel.updateAnswer(entry, draft)
                     editingAnswer = null
-                }) {
-                    Text("Save")
-                }
+                }) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { editingAnswer = null }) {
-                    Text("Cancel")
+                TextButton(onClick = { editingAnswer = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showAddAnswer) {
+        var newLabel by remember { mutableStateOf("") }
+        var newAns by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddAnswer = false },
+            title = { Text("Add Answer Bank Entry") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = newLabel, onValueChange = { newLabel = it }, label = { Text("Label (e.g. Portfolio URL)") })
+                    OutlinedTextField(value = newAns, onValueChange = { newAns = it }, label = { Text("Answer") }, minLines = 2)
                 }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addCustomAnswer(newLabel, newAns)
+                        showAddAnswer = false
+                    },
+                    enabled = newLabel.isNotBlank() && newAns.isNotBlank()
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddAnswer = false }) { Text("Cancel") }
             }
         )
     }
