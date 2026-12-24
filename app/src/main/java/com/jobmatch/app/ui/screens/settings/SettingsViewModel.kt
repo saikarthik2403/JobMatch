@@ -10,6 +10,7 @@ import com.jobmatch.app.data.remote.gemini.GeminiModelOption
 import com.jobmatch.app.data.remote.gemini.GeminiService
 import com.jobmatch.app.data.repository.JobRepository
 import com.jobmatch.app.domain.model.JobSourceType
+import com.jobmatch.app.worker.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,7 +33,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val jobRepository: JobRepository,
     private val adzunaSource: AdzunaSource,
-    private val geminiService: GeminiService
+    private val geminiService: GeminiService,
+    private val workScheduler: WorkScheduler
 ) : ViewModel() {
 
     private val availableModels = MutableStateFlow<List<GeminiModelOption>>(emptyList())
@@ -165,7 +167,8 @@ class SettingsViewModel @Inject constructor(
     fun setDailyRunTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             preferencesRepository.setDailyRunTime(hour, minute)
-            statusMessage.value = "Daily sync time updated to %02d:%02d".format(hour, minute)
+            workScheduler.scheduleDailySync(hour, minute)
+            statusMessage.value = "Daily sync scheduled for %02d:%02d".format(hour, minute)
         }
     }
 

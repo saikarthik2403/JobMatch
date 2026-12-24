@@ -3,6 +3,7 @@
 ## Environment Notes
 - Cloud sandbox with pre-installed Android SDK (`/opt/android-sdk`: platforms 34, 35, 36; build-tools 33.0.2, 34.0.0, 35.0.0), JDK 21, Gradle 8.13 wrapper.
 - Maven Central (`repo1.maven.org`) returned HTTP 429 from the shared sandbox IP; `settings.gradle.kts` prioritizes Google's Maven Central mirror (`https://maven-central.storage-download.googleapis.com/maven2/`) ahead of `mavenCentral()`.
+- Robolectric uses the same Google Maven Central mirror via `robolectric.dependency.repo.url` in `app/build.gradle.kts`.
 - No Android emulator installed in sandbox; emulator tests will be skipped and noted in `MORNING_REPORT.md`.
 
 ## Milestones
@@ -16,7 +17,8 @@
   - Verified: `LocalJobExtractor` + deterministic `MatchScorer` (40/10/30/20 weights, proportional redistribution when Not stated, skill synonyms, Strong/Good/Weak bands, Low confidence snippets); 14 unit tests passing.
 - [x] **Milestone 5**: Gemini extraction and scoring with fallback.
   - Verified: `GeminiApi` + `GeminiService` (`v1beta`, `x-goog-api-key`, structured schema JSON, free-tier model listing, top-30 pre-filter, 5/batch, caching, 429 backoff fallback to Basic score, prompt injection defense); 17 unit tests passing.
-- [ ] **Milestone 6**: Daily worker and notifications.
+- [x] **Milestone 6**: Daily worker and notifications.
+  - Verified: `DailyJobSyncWorker` (`HiltWorker`), `WorkScheduler` (network-constrained daily periodic work), `BootCompletedReceiver`, `NotificationHelper`, 30-day unsaved job cleanup; 20 unit tests passing (including Robolectric WorkManager + Room retention tests).
 - [ ] **Milestone 7**: Remaining sources, filters, tracker, insights.
 - [ ] **Milestone 8**: Application help and Action Center.
 - [ ] **Milestone 9**: Tests, polish, README, release APK, MORNING_REPORT.md.
