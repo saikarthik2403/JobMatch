@@ -233,42 +233,11 @@ class JobRepository @Inject constructor(
 
     private fun scoreBaseline(job: JobPosting, profile: UserProfile?): JobPosting {
         if (profile == null) return job
-        val userSkillsNormalized = profile.skills.map { SkillNormalizer.normalize(it) }.toSet()
-        val hay = "${job.title} ${job.description}".lowercase()
-        val matched = profile.skills.filter { skill ->
-            val norm = SkillNormalizer.normalize(skill)
-            job.requiredSkills.any { SkillNormalizer.normalize(it) == norm } ||
-                hay.contains(skill.lowercase())
-        }.distinct()
-        val missing = job.requiredSkills.filter { req ->
-            userSkillsNormalized.none { it == SkillNormalizer.normalize(req) }
-        }
-        val skillScore = when {
-            job.requiredSkills.isNotEmpty() -> {
-                val hits = job.requiredSkills.count { req ->
-                    userSkillsNormalized.contains(SkillNormalizer.normalize(req))
-                }
-                (hits * 100) / job.requiredSkills.size
-            }
-            profile.skills.isNotEmpty() -> ((matched.size * 100) / profile.skills.size.coerceAtLeast(1)).coerceAtMost(100)
-            else -> 50
-        }
-        val titleScore = if (profile.targetRoles.any { role ->
-                job.title.contains(role, ignoreCase = true) ||
-                    role.split(" ").any { word -> word.length > 2 && job.title.contains(word, ignoreCase = true) }
-            }
-        ) 85 else 45
-        val locScore = if (profile.preferredLocations.any { loc ->
-                job.location.contains(loc, ignoreCase = true) ||
-                    (loc.equals("Remote", true) && job.workMode == WorkMode.REMOTE)
-            }
-        ) 100 else 40
-        val total = ((skillScore * 40 + 50 * 10 + titleScore * 30 + locScore * 20) / 100).coerceIn(0, 100)
-        return job.copy(
-            matchedSkills = matched,
-            missingSkills = missing,
-            matchScore = total,
-            scoreBand = ScoreBand.fromScore(total),
+        val facts = com.jobmatch.app.domain.scoring.LocalJobExtractor.extract(job)
+        return com.jobmatch.app.domain.scoring.MatchScorer.score(
+            job = job,
+            facts = facts,
+            profile = profile,
             isBasicScore = true
         )
     }
