@@ -14,7 +14,8 @@
   - Verified: `JobSource` interface, `AdzunaSource` (100/day cap, attribution, Test button), `RemotiveSource` (4/day cap, linkback), `JobDeduplicator` (normalized title+company+location keeping longest description); 10 unit tests passing.
 - [x] **Milestone 4**: Local scoring with metrics.
   - Verified: `LocalJobExtractor` + deterministic `MatchScorer` (40/10/30/20 weights, proportional redistribution when Not stated, skill synonyms, Strong/Good/Weak bands, Low confidence snippets); 14 unit tests passing.
-- [ ] **Milestone 5**: Gemini extraction and scoring with fallback.
+- [x] **Milestone 5**: Gemini extraction and scoring with fallback.
+  - Verified: `GeminiApi` + `GeminiService` (`v1beta`, `x-goog-api-key`, structured schema JSON, free-tier model listing, top-30 pre-filter, 5/batch, caching, 429 backoff fallback to Basic score, prompt injection defense); 17 unit tests passing.
 - [ ] **Milestone 6**: Daily worker and notifications.
 - [ ] **Milestone 7**: Remaining sources, filters, tracker, insights.
 - [ ] **Milestone 8**: Application help and Action Center.

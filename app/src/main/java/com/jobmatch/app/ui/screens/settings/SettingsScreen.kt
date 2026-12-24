@@ -129,14 +129,22 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
-                        onClick = {
-                            viewModel.saveGeminiKey(geminiInput)
-                            geminiInput = ""
-                        },
-                        enabled = geminiInput.isNotBlank()
-                    ) {
-                        Text("Save Gemini Key")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.saveGeminiKey(geminiInput)
+                                geminiInput = ""
+                            },
+                            enabled = geminiInput.isNotBlank()
+                        ) {
+                            Text("Save Gemini")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.testGeminiConnection(geminiInput) },
+                            enabled = !state.isTesting
+                        ) {
+                            Text("Test Gemini")
+                        }
                     }
 
                     OutlinedTextField(
@@ -237,6 +245,23 @@ fun SettingsScreen(
                                 onClick = { viewModel.setDailyRunTime(hr, 0) },
                                 label = { Text("%02d:00".format(hr)) }
                             )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.loadFreeTierGeminiModels(geminiInput) },
+                        enabled = !state.isTesting
+                    ) {
+                        Text("Load Free-Tier Gemini Models")
+                    }
+                    if (state.availableModels.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            state.availableModels.take(8).forEach { option ->
+                                FilterChip(
+                                    selected = settings.selectedGeminiModel == option.modelId,
+                                    onClick = { viewModel.selectGeminiModel(option.modelId) },
+                                    label = { Text(option.modelId) }
+                                )
+                            }
                         }
                     }
                 }

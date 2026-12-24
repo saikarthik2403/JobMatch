@@ -16,6 +16,8 @@ import com.jobmatch.app.data.local.dao.TrackerDao
 import com.jobmatch.app.data.remote.JobSource
 import com.jobmatch.app.data.remote.adzuna.AdzunaApi
 import com.jobmatch.app.data.remote.adzuna.AdzunaSource
+import com.jobmatch.app.data.remote.gemini.GeminiApi
+import com.jobmatch.app.data.remote.gemini.GeminiService
 import com.jobmatch.app.data.remote.remotive.RemotiveApi
 import com.jobmatch.app.data.remote.remotive.RemotiveSource
 import dagger.Binds
@@ -79,6 +81,11 @@ object AppModule {
     @Singleton
     fun provideRemotiveApi(client: OkHttpClient, json: Json): RemotiveApi =
         buildRetrofit(RemotiveSource.BASE_URL, client, json).create(RemotiveApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideGeminiApi(client: OkHttpClient, json: Json): GeminiApi =
+        buildRetrofit(GeminiService.BASE_URL, client, json).create(GeminiApi::class.java)
 
     @Provides
     @Singleton

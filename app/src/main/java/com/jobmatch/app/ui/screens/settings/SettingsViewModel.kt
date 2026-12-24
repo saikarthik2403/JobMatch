@@ -6,6 +6,8 @@ import com.jobmatch.app.core.datastore.AppSettings
 import com.jobmatch.app.core.datastore.PreferencesRepository
 import com.jobmatch.app.core.datastore.ThemeMode
 import com.jobmatch.app.data.remote.adzuna.AdzunaSource
+import com.jobmatch.app.data.remote.gemini.GeminiModelOption
+import com.jobmatch.app.data.remote.gemini.GeminiService
 import com.jobmatch.app.data.repository.JobRepository
 import com.jobmatch.app.domain.model.JobSourceType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +21,7 @@ import javax.inject.Inject
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
+    val availableModels: List<GeminiModelOption> = emptyList(),
     val statusMessage: String? = null,
     val isTesting: Boolean = false,
     val dataCleared: Boolean = false
@@ -28,21 +31,25 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val jobRepository: JobRepository,
-    private val adzunaSource: AdzunaSource
+    private val adzunaSource: AdzunaSource,
+    private val geminiService: GeminiService
 ) : ViewModel() {
 
+    private val availableModels = MutableStateFlow<List<GeminiModelOption>>(emptyList())
     private val statusMessage = MutableStateFlow<String?>(null)
     private val isTesting = MutableStateFlow(false)
     private val dataCleared = MutableStateFlow(false)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.settingsFlow,
+        availableModels,
         statusMessage,
         isTesting,
         dataCleared
-    ) { settings, msg, testing, cleared ->
+    ) { settings, models, msg, testing, cleared ->
         SettingsUiState(
             settings = settings,
+            availableModels = models,
             statusMessage = msg,
             isTesting = testing,
             dataCleared = cleared
@@ -57,6 +64,51 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             preferencesRepository.saveGeminiApiKey(key)
             statusMessage.value = "Gemini key encrypted & saved in Android Keystore"
+        }
+    }
+
+    fun testGeminiConnection(inputKey: String) {
+        viewModelScope.launch {
+            isTesting.value = true
+            val key = inputKey.trim().ifBlank { preferencesRepository.getGeminiApiKey() }
+            if (key.isBlank()) {
+                statusMessage.value = "Enter or save your Gemini API key first"
+                isTesting.value = false
+                return@launch
+            }
+            val model = uiState.value.settings.selectedGeminiModel
+            geminiService.testConnection(key, model)
+                .onSuccess { msg -> statusMessage.value = msg }
+                .onFailure { err -> statusMessage.value = "Gemini test failed: ${err.message}" }
+            isTesting.value = false
+        }
+    }
+
+    fun loadFreeTierGeminiModels(inputKey: String) {
+        viewModelScope.launch {
+            isTesting.value = true
+            val key = inputKey.trim().ifBlank { preferencesRepository.getGeminiApiKey() }
+            if (key.isBlank()) {
+                statusMessage.value = "Enter or save your Gemini API key to load models"
+                isTesting.value = false
+                return@launch
+            }
+            geminiService.listFreeTierModels(key)
+                .onSuccess { list ->
+                    availableModels.value = list
+                    statusMessage.value = "Loaded ${list.size} free-tier Gemini models"
+                }
+                .onFailure { err ->
+                    statusMessage.value = "Failed to load models: ${err.message}"
+                }
+            isTesting.value = false
+        }
+    }
+
+    fun selectGeminiModel(modelId: String) {
+        viewModelScope.launch {
+            preferencesRepository.setSelectedGeminiModel(modelId)
+            statusMessage.value = "Selected Gemini model: $modelId"
         }
     }
 

@@ -1,7 +1,6 @@
 package com.jobmatch.app.data.repository
 
 import com.jobmatch.app.core.datastore.PreferencesRepository
-import com.jobmatch.app.core.util.SkillNormalizer
 import com.jobmatch.app.data.demo.DemoDataProvider
 import com.jobmatch.app.data.local.EntityMappers.toDomain
 import com.jobmatch.app.data.local.EntityMappers.toEntity
@@ -18,15 +17,17 @@ import com.jobmatch.app.data.local.entity.TrackerEntity
 import com.jobmatch.app.data.remote.JobQuery
 import com.jobmatch.app.data.remote.JobSource
 import com.jobmatch.app.data.remote.JobSourceFetchResult
+import com.jobmatch.app.data.remote.gemini.AiBatchOutcome
+import com.jobmatch.app.data.remote.gemini.GeminiService
 import com.jobmatch.app.domain.dedup.JobDeduplicator
 import com.jobmatch.app.domain.model.ActionTask
 import com.jobmatch.app.domain.model.AnswerBankEntry
 import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.RunLogEntry
-import com.jobmatch.app.domain.model.ScoreBand
 import com.jobmatch.app.domain.model.TrackerStatus
 import com.jobmatch.app.domain.model.UserProfile
-import com.jobmatch.app.domain.model.WorkMode
+import com.jobmatch.app.domain.scoring.LocalJobExtractor
+import com.jobmatch.app.domain.scoring.MatchScorer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -65,7 +66,8 @@ data class SyncSummary(
     val newSavedCount: Int,
     val topScore: Int,
     val aboveMinCount: Int,
-    val sourceErrors: List<String>
+    val aiUpgradedCount: Int = 0,
+    val sourceErrors: List<String> = emptyList()
 )
 
 @Singleton
@@ -80,6 +82,7 @@ class JobRepository @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val preferencesRepository: PreferencesRepository,
     private val jobSources: Set<@JvmSuppressWildcards JobSource>,
+    private val geminiService: GeminiService,
     private val json: Json
 ) {
     fun observeAllJobs(): Flow<List<JobPosting>> = combine(
@@ -147,7 +150,7 @@ class JobRepository @Inject constructor(
                     )
                 )
             )
-            return SyncSummary(6, 0, 92, 4, emptyList())
+            return SyncSummary(6, 0, 92, 4, 0, emptyList())
         }
 
         val now = System.currentTimeMillis()
@@ -178,7 +181,7 @@ class JobRepository @Inject constructor(
         val allFetched = results.flatMap { it.jobs }
         val deduplicated = JobDeduplicator.deduplicate(allFetched)
 
-        val toSave = mutableListOf<JobPosting>()
+        val mergedList = mutableListOf<JobPosting>()
         for (job in deduplicated) {
             val dedupKey = JobDeduplicator.buildDedupKey(job)
             val existing = existingByDedup[dedupKey]
@@ -190,11 +193,79 @@ class JobRepository @Inject constructor(
             } else {
                 job.copy(isNewToday = true)
             }
-            toSave.add(scoreBaseline(merged, profile))
+            mergedList.add(scoreBaseline(merged, profile))
         }
 
-        if (toSave.isNotEmpty()) {
-            jobDao.upsertAll(toSave.map { it.toEntity(json, JobDeduplicator.buildDedupKey(it)) })
+        if (mergedList.isNotEmpty()) {
+            jobDao.upsertAll(mergedList.map { it.toEntity(json, JobDeduplicator.buildDedupKey(it)) })
+        }
+
+        // Upgrade top 30 new or still-Basic jobs via Gemini when key is configured
+        var aiUpgradedCount = 0
+        var aiLog: RunLogEntity? = null
+        val geminiKey = preferencesRepository.getGeminiApiKey()
+        if (profile != null && geminiKey.isNotBlank()) {
+            val candidatesForAi = jobDao.getAllJobsOnce()
+                .map { it.toDomain(json) }
+                .filter { it.isBasicScore }
+                .sortedByDescending { LocalJobExtractor.preFilterOverlapScore(it, profile) }
+                .take(GeminiService.MAX_AI_JOBS_PER_RUN)
+
+            if (candidatesForAi.isNotEmpty()) {
+                when (val outcome = geminiService.extractJobsInBatches(
+                    apiKey = geminiKey,
+                    model = settings.selectedGeminiModel,
+                    profile = profile,
+                    jobs = candidatesForAi
+                )) {
+                    is AiBatchOutcome.Success -> {
+                        val upgraded = candidatesForAi.mapNotNull { job ->
+                            val pair = outcome.extractedByJobId[job.id] ?: return@mapNotNull null
+                            val (facts, dto) = pair
+                            MatchScorer.score(
+                                job = job,
+                                facts = facts,
+                                profile = profile,
+                                isBasicScore = false,
+                                aiExplanation = dto.explanation,
+                                aiTips = dto.improvementTips
+                            ).toEntity(json, JobDeduplicator.buildDedupKey(job))
+                        }
+                        if (upgraded.isNotEmpty()) {
+                            jobDao.upsertAll(upgraded)
+                            aiUpgradedCount = upgraded.size
+                        }
+                        aiLog = RunLogEntity(
+                            timestampEpochMs = now,
+                            sourceName = "Gemini (${settings.selectedGeminiModel})",
+                            fetchedCount = candidatesForAi.size,
+                            newSavedCount = aiUpgradedCount,
+                            status = "Success",
+                            errorMessage = null
+                        )
+                    }
+                    is AiBatchOutcome.QuotaExceeded -> {
+                        aiLog = RunLogEntity(
+                            timestampEpochMs = now,
+                            sourceName = "Gemini (${settings.selectedGeminiModel})",
+                            fetchedCount = candidatesForAi.size,
+                            newSavedCount = 0,
+                            status = "Fallback (Basic score kept)",
+                            errorMessage = outcome.message
+                        )
+                    }
+                    is AiBatchOutcome.Failed -> {
+                        aiLog = RunLogEntity(
+                            timestampEpochMs = now,
+                            sourceName = "Gemini (${settings.selectedGeminiModel})",
+                            fetchedCount = candidatesForAi.size,
+                            newSavedCount = 0,
+                            status = "Error (Basic score kept)",
+                            errorMessage = outcome.message
+                        )
+                    }
+                }
+            }
         }
 
         val newCount = deduplicated.count { !existingByDedup.containsKey(JobDeduplicator.buildDedupKey(it)) }
@@ -212,29 +283,31 @@ class JobRepository @Inject constructor(
                 status = status,
                 errorMessage = res.errorMessage
             )
-        }
+        } + listOfNotNull(aiLog)
         runLogDao.insertAll(logs)
 
         // Prune unsaved jobs older than 30 days
         jobDao.deleteUnsavedOlderThan(now - 30L * 86_400_000L)
 
+        val currentToday = jobDao.getAllJobsOnce().map { it.toDomain(json) }.filter { it.isNewToday }
         val minScore = profile?.minMatchScore ?: 60
-        val topScore = toSave.maxOfOrNull { it.matchScore } ?: 0
-        val aboveMin = toSave.count { it.isNewToday && it.matchScore >= minScore }
+        val topScore = currentToday.maxOfOrNull { it.matchScore } ?: 0
+        val aboveMin = currentToday.count { it.matchScore >= minScore }
         val errors = results.mapNotNull { it.errorMessage }
         return SyncSummary(
             fetchedCount = allFetched.size,
             newSavedCount = newCount,
             topScore = topScore,
             aboveMinCount = aboveMin,
+            aiUpgradedCount = aiUpgradedCount,
             sourceErrors = errors
         )
     }
 
     private fun scoreBaseline(job: JobPosting, profile: UserProfile?): JobPosting {
         if (profile == null) return job
-        val facts = com.jobmatch.app.domain.scoring.LocalJobExtractor.extract(job)
-        return com.jobmatch.app.domain.scoring.MatchScorer.score(
+        val facts = LocalJobExtractor.extract(job)
+        return MatchScorer.score(
             job = job,
             facts = facts,
             profile = profile,
@@ -272,7 +345,27 @@ class JobRepository @Inject constructor(
         val existing = jobDao.getAllJobsOnce()
         if (existing.isEmpty()) return 0
         val updated = existing.map { entity ->
-            val rescored = scoreBaseline(entity.toDomain(json), profile)
+            val job = entity.toDomain(json)
+            val facts = if (!job.isBasicScore && (job.requiredSkills.isNotEmpty() || job.preferredSkills.isNotEmpty())) {
+                com.jobmatch.app.domain.scoring.ExtractedJobFacts(
+                    requiredSkills = job.requiredSkills,
+                    preferredSkills = job.preferredSkills,
+                    normalizedTitle = job.title,
+                    locationText = job.location,
+                    workMode = job.workMode,
+                    experienceYearsRequired = job.experienceYearsRequired
+                )
+            } else {
+                LocalJobExtractor.extract(job)
+            }
+            val rescored = MatchScorer.score(
+                job = job,
+                facts = facts,
+                profile = profile,
+                isBasicScore = job.isBasicScore,
+                aiExplanation = job.explanation.takeIf { !job.isBasicScore },
+                aiTips = job.improvementTips.takeIf { !job.isBasicScore }.orEmpty()
+            )
             rescored.toEntity(json, entity.dedupKey)
         }
         jobDao.upsertAll(updated)
