@@ -16,8 +16,18 @@ import com.jobmatch.app.data.local.dao.TrackerDao
 import com.jobmatch.app.data.remote.JobSource
 import com.jobmatch.app.data.remote.adzuna.AdzunaApi
 import com.jobmatch.app.data.remote.adzuna.AdzunaSource
+import com.jobmatch.app.data.remote.arbeitnow.ArbeitnowApi
+import com.jobmatch.app.data.remote.arbeitnow.ArbeitnowSource
+import com.jobmatch.app.data.remote.ashby.AshbyApi
+import com.jobmatch.app.data.remote.ashby.AshbySource
 import com.jobmatch.app.data.remote.gemini.GeminiApi
 import com.jobmatch.app.data.remote.gemini.GeminiService
+import com.jobmatch.app.data.remote.greenhouse.GreenhouseApi
+import com.jobmatch.app.data.remote.greenhouse.GreenhouseSource
+import com.jobmatch.app.data.remote.jsearch.JSearchApi
+import com.jobmatch.app.data.remote.jsearch.JSearchSource
+import com.jobmatch.app.data.remote.lever.LeverApi
+import com.jobmatch.app.data.remote.lever.LeverSource
 import com.jobmatch.app.data.remote.remotive.RemotiveApi
 import com.jobmatch.app.data.remote.remotive.RemotiveSource
 import dagger.Binds
@@ -72,18 +82,35 @@ object AppModule {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
 
-    @Provides
-    @Singleton
+    @Provides @Singleton
     fun provideAdzunaApi(client: OkHttpClient, json: Json): AdzunaApi =
         buildRetrofit(AdzunaSource.BASE_URL, client, json).create(AdzunaApi::class.java)
 
-    @Provides
-    @Singleton
+    @Provides @Singleton
     fun provideRemotiveApi(client: OkHttpClient, json: Json): RemotiveApi =
         buildRetrofit(RemotiveSource.BASE_URL, client, json).create(RemotiveApi::class.java)
 
-    @Provides
-    @Singleton
+    @Provides @Singleton
+    fun provideGreenhouseApi(client: OkHttpClient, json: Json): GreenhouseApi =
+        buildRetrofit(GreenhouseSource.BASE_URL, client, json).create(GreenhouseApi::class.java)
+
+    @Provides @Singleton
+    fun provideLeverApi(client: OkHttpClient, json: Json): LeverApi =
+        buildRetrofit(LeverSource.BASE_URL, client, json).create(LeverApi::class.java)
+
+    @Provides @Singleton
+    fun provideAshbyApi(client: OkHttpClient, json: Json): AshbyApi =
+        buildRetrofit(AshbySource.BASE_URL, client, json).create(AshbyApi::class.java)
+
+    @Provides @Singleton
+    fun provideArbeitnowApi(client: OkHttpClient, json: Json): ArbeitnowApi =
+        buildRetrofit(ArbeitnowSource.BASE_URL, client, json).create(ArbeitnowApi::class.java)
+
+    @Provides @Singleton
+    fun provideJSearchApi(client: OkHttpClient, json: Json): JSearchApi =
+        buildRetrofit(JSearchSource.BASE_URL, client, json).create(JSearchApi::class.java)
+
+    @Provides @Singleton
     fun provideGeminiApi(client: OkHttpClient, json: Json): GeminiApi =
         buildRetrofit(GeminiService.BASE_URL, client, json).create(GeminiApi::class.java)
 
@@ -109,15 +136,13 @@ object AppModule {
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class BindingsModule {
-    @Binds
-    @Singleton
-    abstract fun bindSecretCipher(impl: KeystoreCrypto): SecretCipher
+    @Binds @Singleton abstract fun bindSecretCipher(impl: KeystoreCrypto): SecretCipher
 
-    @Binds
-    @IntoSet
-    abstract fun bindAdzunaSource(impl: AdzunaSource): JobSource
-
-    @Binds
-    @IntoSet
-    abstract fun bindRemotiveSource(impl: RemotiveSource): JobSource
+    @Binds @IntoSet abstract fun bindAdzunaSource(impl: AdzunaSource): JobSource
+    @Binds @IntoSet abstract fun bindRemotiveSource(impl: RemotiveSource): JobSource
+    @Binds @IntoSet abstract fun bindGreenhouseSource(impl: GreenhouseSource): JobSource
+    @Binds @IntoSet abstract fun bindLeverSource(impl: LeverSource): JobSource
+    @Binds @IntoSet abstract fun bindAshbySource(impl: AshbySource): JobSource
+    @Binds @IntoSet abstract fun bindArbeitnowSource(impl: ArbeitnowSource): JobSource
+    @Binds @IntoSet abstract fun bindJSearchSource(impl: JSearchSource): JobSource
 }

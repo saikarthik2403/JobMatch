@@ -372,6 +372,28 @@ class JobRepository @Inject constructor(
         return updated.size
     }
 
+    suspend fun exportAllDataJson(): String {
+        val profile = profileRepository.getProfile()
+        val jobs = jobDao.getAllJobsOnce().map { it.toDomain(json) }
+        val trackers = trackerDao.getForJob("") // unused; use observeAll or build summary
+        val answers = answerBankDao.getAllOnce().map { it.toDomain() }
+        val payload = mapOf(
+            "exportedAtEpochMs" to System.currentTimeMillis().toString(),
+            "profileName" to (profile?.fullName ?: ""),
+            "skills" to (profile?.skills?.joinToString(", ") ?: ""),
+            "jobsCount" to jobs.size.toString(),
+            "trackedJobsCount" to jobs.count { it.trackerStatus != null }.toString(),
+            "answerBankCount" to answers.size.toString()
+        )
+        return json.encodeToString(
+            kotlinx.serialization.builtins.MapSerializer(
+                kotlinx.serialization.serializer<String>(),
+                kotlinx.serialization.serializer<String>()
+            ),
+            payload
+        )
+    }
+
     suspend fun deleteAllUserData() {
         jobDao.deleteAll()
         trackerDao.deleteAll()

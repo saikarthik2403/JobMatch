@@ -1,5 +1,8 @@
 package com.jobmatch.app.ui.screens.settings
 
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jobmatch.app.core.datastore.AppSettings
@@ -8,7 +11,9 @@ import com.jobmatch.app.core.datastore.ThemeMode
 import com.jobmatch.app.data.remote.adzuna.AdzunaSource
 import com.jobmatch.app.data.remote.gemini.GeminiModelOption
 import com.jobmatch.app.data.remote.gemini.GeminiService
+import com.jobmatch.app.data.remote.jsearch.JSearchSource
 import com.jobmatch.app.data.repository.JobRepository
+import com.jobmatch.app.domain.model.CompanyBoardConfig
 import com.jobmatch.app.domain.model.JobSourceType
 import com.jobmatch.app.worker.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 data class SettingsUiState(
@@ -34,6 +40,7 @@ class SettingsViewModel @Inject constructor(
     private val jobRepository: JobRepository,
     private val adzunaSource: AdzunaSource,
     private val geminiService: GeminiService,
+    private val jSearchSource: JSearchSource,
     private val workScheduler: WorkScheduler
 ) : ViewModel() {
 
@@ -152,9 +159,63 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun testJSearchConnection(inputKey: String) {
+        viewModelScope.launch {
+            isTesting.value = true
+            val key = inputKey.trim().ifBlank { preferencesRepository.getJSearchApiKey() }
+            if (key.isBlank()) {
+                statusMessage.value = "Enter or save JSearch key first"
+                isTesting.value = false
+                return@launch
+            }
+            jSearchSource.testKey(key)
+                .onSuccess { count -> statusMessage.value = "JSearch test OK: received $count jobs" }
+                .onFailure { err -> statusMessage.value = "JSearch test failed: ${err.message}" }
+            isTesting.value = false
+        }
+    }
+
     fun toggleSource(source: JobSourceType, enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setSourceEnabled(source, enabled)
+        }
+    }
+
+    fun toggleCompanyBoard(board: CompanyBoardConfig) {
+        viewModelScope.launch {
+            val updated = uiState.value.settings.companyBoards.map {
+                if (it.ats == board.ats && it.slug == board.slug) it.copy(enabled = !it.enabled) else it
+            }
+            preferencesRepository.saveCompanyBoards(updated)
+        }
+    }
+
+    fun addCompanyBoard(ats: JobSourceType, slug: String, displayName: String) {
+        val cleanSlug = slug.trim().lowercase()
+        if (cleanSlug.isBlank()) return
+        viewModelScope.launch {
+            val existing = uiState.value.settings.companyBoards
+            if (existing.any { it.ats == ats && it.slug == cleanSlug }) {
+                statusMessage.value = "Company board already exists"
+                return@launch
+            }
+            val added = CompanyBoardConfig(
+                ats = ats,
+                slug = cleanSlug,
+                displayName = displayName.trim().ifBlank { cleanSlug.replaceFirstChar { it.uppercase() } },
+                enabled = true
+            )
+            preferencesRepository.saveCompanyBoards(existing + added)
+            statusMessage.value = "Added ${added.displayName} (${ats.displayName})"
+        }
+    }
+
+    fun removeCompanyBoard(board: CompanyBoardConfig) {
+        viewModelScope.launch {
+            val updated = uiState.value.settings.companyBoards.filterNot {
+                it.ats == board.ats && it.slug == board.slug
+            }
+            preferencesRepository.saveCompanyBoards(updated)
         }
     }
 
@@ -180,6 +241,26 @@ class SettingsViewModel @Inject constructor(
             } else {
                 preferencesRepository.setDemoMode(false)
                 statusMessage.value = "Demo Mode disabled"
+            }
+        }
+    }
+
+    fun exportData(context: Context) {
+        viewModelScope.launch {
+            runCatching {
+                val jsonText = jobRepository.exportAllDataJson()
+                val outFile = File(context.cacheDir, "jobmatch_export.json")
+                outFile.writeText(jsonText)
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(share, "Export JobMatch Data"))
+                statusMessage.value = "Export ready: jobmatch_export.json"
+            }.onFailure { err ->
+                statusMessage.value = "Export failed: ${err.message}"
             }
         }
     }

@@ -2,6 +2,8 @@ package com.jobmatch.app.ui.screens.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -43,7 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jobmatch.app.core.datastore.ThemeMode
 import com.jobmatch.app.domain.model.JobSourceType
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -52,6 +56,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = state.settings
+    val context = LocalContext.current
 
     LaunchedEffect(state.dataCleared) {
         if (state.dataCleared) onDataDeleted()
@@ -62,6 +67,7 @@ fun SettingsScreen(
     var adzunaKeyInput by remember { mutableStateOf("") }
     var jsearchInput by remember { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showBoardsDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -136,15 +142,11 @@ fun SettingsScreen(
                                 geminiInput = ""
                             },
                             enabled = geminiInput.isNotBlank()
-                        ) {
-                            Text("Save Gemini")
-                        }
+                        ) { Text("Save Gemini") }
                         OutlinedButton(
                             onClick = { viewModel.testGeminiConnection(geminiInput) },
                             enabled = !state.isTesting
-                        ) {
-                            Text("Test Gemini")
-                        }
+                        ) { Text("Test Gemini") }
                     }
 
                     OutlinedTextField(
@@ -170,15 +172,11 @@ fun SettingsScreen(
                                 adzunaKeyInput = ""
                             },
                             enabled = adzunaIdInput.isNotBlank() && adzunaKeyInput.isNotBlank()
-                        ) {
-                            Text("Save Adzuna")
-                        }
+                        ) { Text("Save Adzuna") }
                         OutlinedButton(
                             onClick = { viewModel.testAdzunaConnection(adzunaIdInput, adzunaKeyInput) },
                             enabled = !state.isTesting
-                        ) {
-                            Text("Test Adzuna")
-                        }
+                        ) { Text("Test Adzuna") }
                     }
 
                     OutlinedTextField(
@@ -189,14 +187,18 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
-                        onClick = {
-                            viewModel.saveJSearchKey(jsearchInput)
-                            jsearchInput = ""
-                        },
-                        enabled = jsearchInput.isNotBlank()
-                    ) {
-                        Text("Save JSearch Key")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.saveJSearchKey(jsearchInput)
+                                jsearchInput = ""
+                            },
+                            enabled = jsearchInput.isNotBlank()
+                        ) { Text("Save JSearch") }
+                        OutlinedButton(
+                            onClick = { viewModel.testJSearchConnection(jsearchInput) },
+                            enabled = !state.isTesting
+                        ) { Text("Test JSearch") }
                     }
                 }
             }
@@ -224,6 +226,12 @@ fun SettingsScreen(
                     }
                     SourceToggleRow("JSearch (off by default, 6/day cap)", settings.jsearchEnabled) {
                         viewModel.toggleSource(JobSourceType.JSEARCH, it)
+                    }
+                    OutlinedButton(
+                        onClick = { showBoardsDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Edit Verified Company Boards (${settings.companyBoards.count { it.enabled }}/${settings.companyBoards.size})")
                     }
                 }
             }
@@ -254,7 +262,7 @@ fun SettingsScreen(
                         Text("Load Free-Tier Gemini Models")
                     }
                     if (state.availableModels.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             state.availableModels.take(8).forEach { option ->
                                 FilterChip(
                                     selected = settings.selectedGeminiModel == option.modelId,
@@ -271,6 +279,12 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Privacy & Data", style = MaterialTheme.typography.titleMedium)
                     OutlinedButton(
+                        onClick = { viewModel.exportData(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Export Data (JSON)")
+                    }
+                    OutlinedButton(
                         onClick = { showDeleteConfirm = true },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth()
@@ -281,6 +295,73 @@ fun SettingsScreen(
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showBoardsDialog) {
+        var newSlug by remember { mutableStateOf("") }
+        var newName by remember { mutableStateOf("") }
+        var selectedAts by remember { mutableStateOf(JobSourceType.GREENHOUSE) }
+        AlertDialog(
+            onDismissRequest = { showBoardsDialog = false },
+            title = { Text("Company Boards (Verified)") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(JobSourceType.GREENHOUSE, JobSourceType.LEVER, JobSourceType.ASHBY).forEach { ats ->
+                            FilterChip(
+                                selected = selectedAts == ats,
+                                onClick = { selectedAts = ats },
+                                label = { Text(ats.displayName) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newSlug,
+                        onValueChange = { newSlug = it },
+                        label = { Text("Board slug (e.g. stripe, cred, linear)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Display name") },
+                        singleLine = true
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.addCompanyBoard(selectedAts, newSlug, newName)
+                            newSlug = ""
+                            newName = ""
+                        },
+                        enabled = newSlug.isNotBlank()
+                    ) { Text("Add Board") }
+
+                    settings.companyBoards.forEach { board ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${board.displayName} (${board.ats.displayName})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(checked = board.enabled, onCheckedChange = { viewModel.toggleCompanyBoard(board) })
+                            IconButton(onClick = { viewModel.removeCompanyBoard(board) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${board.displayName}")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBoardsDialog = false }) { Text("Done") }
+            }
+        )
     }
 
     if (showDeleteConfirm) {
@@ -295,14 +376,10 @@ fun SettingsScreen(
                         viewModel.deleteAllData()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete Everything")
-                }
+                ) { Text("Delete Everything") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
             }
         )
     }

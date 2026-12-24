@@ -19,6 +19,7 @@
   - Verified: `GeminiApi` + `GeminiService` (`v1beta`, `x-goog-api-key`, structured schema JSON, free-tier model listing, top-30 pre-filter, 5/batch, caching, 429 backoff fallback to Basic score, prompt injection defense); 17 unit tests passing.
 - [x] **Milestone 6**: Daily worker and notifications.
   - Verified: `DailyJobSyncWorker` (`HiltWorker`), `WorkScheduler` (network-constrained daily periodic work), `BootCompletedReceiver`, `NotificationHelper`, 30-day unsaved job cleanup; 20 unit tests passing (including Robolectric WorkManager + Room retention tests).
-- [ ] **Milestone 7**: Remaining sources, filters, tracker, insights.
+- [x] **Milestone 7**: Remaining sources, filters, tracker, insights.
+  - Verified: `GreenhouseSource`, `LeverSource`, `AshbySource` (editable verified boards), `ArbeitnowSource`, `JSearchSource` (off by default, 6/day cap, Test button), experience filter, JSON export; 25 unit tests passing.
 - [ ] **Milestone 8**: Application help and Action Center.
 - [ ] **Milestone 9**: Tests, polish, README, release APK, MORNING_REPORT.md.

@@ -98,6 +98,11 @@ fun AllJobsScreen(
                     onClick = { viewModel.setMaxDaysOld(if (filter.maxDaysOld == 3) null else 3) },
                     label = { Text("Last 3 days") }
                 )
+                FilterChip(
+                    selected = filter.maxExperienceYears == 3,
+                    onClick = { viewModel.setMaxExperience(if (filter.maxExperienceYears == 3) null else 3) },
+                    label = { Text("≤ 3 yrs exp") }
+                )
                 JobSourceType.entries.filter { it != JobSourceType.DEMO }.forEach { src ->
                     FilterChip(
                         selected = filter.sourceFilter == src,

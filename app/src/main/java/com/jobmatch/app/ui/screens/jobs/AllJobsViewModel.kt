@@ -28,6 +28,7 @@ data class JobFilterState(
     val workMode: WorkMode? = null,
     val sourceFilter: JobSourceType? = null,
     val maxDaysOld: Int? = null,
+    val maxExperienceYears: Int? = null,
     val sortOption: JobSortOption = JobSortOption.SCORE_DESC
 )
 
@@ -63,8 +64,11 @@ class AllJobsViewModel @Inject constructor(
             val matchesSource = filter.sourceFilter == null || job.source == filter.sourceFilter
             val matchesDate = filter.maxDaysOld == null ||
                 (now - job.postedAtEpochMs) <= filter.maxDaysOld * 86_400_000L
+            val matchesExp = filter.maxExperienceYears == null ||
+                job.experienceYearsRequired == null ||
+                job.experienceYearsRequired <= filter.maxExperienceYears
 
-            matchesQuery && matchesScore && matchesLocation && matchesWorkMode && matchesSource && matchesDate
+            matchesQuery && matchesScore && matchesLocation && matchesWorkMode && matchesSource && matchesDate && matchesExp
         }.let { list ->
             when (filter.sortOption) {
                 JobSortOption.SCORE_DESC -> list.sortedByDescending { it.matchScore }
@@ -89,6 +93,7 @@ class AllJobsViewModel @Inject constructor(
     fun setWorkMode(mode: WorkMode?) = filterFlow.update { it.copy(workMode = mode) }
     fun setSource(source: JobSourceType?) = filterFlow.update { it.copy(sourceFilter = source) }
     fun setMaxDaysOld(days: Int?) = filterFlow.update { it.copy(maxDaysOld = days) }
+    fun setMaxExperience(years: Int?) = filterFlow.update { it.copy(maxExperienceYears = years) }
     fun setSort(sort: JobSortOption) = filterFlow.update { it.copy(sortOption = sort) }
     fun clearFilters() = filterFlow.update { JobFilterState(query = it.query) }
 }
