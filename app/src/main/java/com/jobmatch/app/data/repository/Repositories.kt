@@ -460,7 +460,6 @@ class JobRepository @Inject constructor(
     suspend fun exportAllDataJson(): String {
         val profile = profileRepository.getProfile()
         val jobs = jobDao.getAllJobsOnce().map { it.toDomain(json) }
-        val trackers = trackerDao.getForJob("") // unused; use observeAll or build summary
         val answers = answerBankDao.getAllOnce().map { it.toDomain() }
         val payload = mapOf(
             "exportedAtEpochMs" to System.currentTimeMillis().toString(),

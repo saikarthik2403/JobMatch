@@ -23,4 +23,5 @@
   - Verified: `GreenhouseSource`, `LeverSource`, `AshbySource` (editable verified boards), `ArbeitnowSource`, `JSearchSource` (off by default, 6/day cap, Test button), experience filter, JSON export; 25 unit tests passing.
 - [x] **Milestone 8**: Application help and Action Center.
   - Verified: `ApplicationHelper`, `ResumePdfExporter` (on-device PDF export re-attaching contact details), `JobDetailScreen` tailor diff/approval + message drafting + LinkedIn referral browser link, `ActionCenterScreen` (Review Queue 80+ max 3/day, Suggested Tasks max 6, Recruiter Reply Helper + Tracker/Calendar intents, Answer Bank), "While You Were Away" home summary; `./gradlew testDebugUnitTest assembleDebug` passed.
-- [ ] **Milestone 9**: Tests, polish, README, release APK, MORNING_REPORT.md.
+- [x] **Milestone 9**: Tests, polish, README, release APK, MORNING_REPORT.md.
+  - Verified: `MainFlowUiSmokeTest` (Robolectric Compose UI smoke tests), `exportAllDataJson` cleanup, `./gradlew test assembleDebug` passed (30 tests across 9 suites in both debug and release with 0 failures/skips), `release/JobMatch-debug.apk` packaged, `README.md` and `MORNING_REPORT.md` written.
