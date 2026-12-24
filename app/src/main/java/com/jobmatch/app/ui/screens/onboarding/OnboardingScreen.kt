@@ -1,5 +1,8 @@
 package com.jobmatch.app.ui.screens.onboarding
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,10 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -42,6 +49,22 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            var displayName: String? = null
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIdx >= 0 && cursor.moveToFirst()) {
+                    displayName = cursor.getString(nameIdx)
+                }
+            }
+            viewModel.importResumeUri(context, uri, displayName)
+        }
+    }
 
     LaunchedEffect(state.completed) {
         if (state.completed) onFinished()
@@ -54,7 +77,7 @@ fun OnboardingScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 JobMatchLogo(size = 48.dp)
@@ -91,15 +114,61 @@ fun OnboardingScreen(
                         enabled = !state.isLoading,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (state.isLoading) "Loading Demo..." else "Launch Demo Mode")
+                        Text(if (state.isLoading) "Loading..." else "Launch Demo Mode")
                     }
                 }
             }
 
             Text(
-                text = "Or set up your profile",
+                text = "Or import your resume",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        filePicker.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "text/plain"
+                            )
+                        )
+                    },
+                    enabled = !state.isLoading,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Outlined.UploadFile, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Upload PDF / DOCX")
+                }
+                OutlinedButton(
+                    onClick = viewModel::parseCurrentResumeText,
+                    enabled = !state.isLoading && state.resumeText.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Parse Pasted Text")
+                }
+            }
+
+            state.uploadedFileName?.let { file ->
+                Text("Loaded file: $file", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            state.statusMessage?.let { msg ->
+                Text(msg, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+            }
+            state.errorMessage?.let { err ->
+                Text(err, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            }
+
+            OutlinedTextField(
+                value = state.resumeText,
+                onValueChange = viewModel::updateResumeText,
+                label = { Text("Resume text (paste or extracted from PDF/DOCX)") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 4,
+                maxLines = 8
             )
 
             OutlinedTextField(
@@ -108,15 +177,6 @@ fun OnboardingScreen(
                 label = { Text("Full name (kept on phone, stripped before AI)") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
-            )
-
-            OutlinedTextField(
-                value = state.resumeText,
-                onValueChange = viewModel::updateResumeText,
-                label = { Text("Paste resume text (PDF/DOCX import coming in Profile)") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 4,
-                maxLines = 8
             )
 
             OutlinedTextField(
@@ -178,7 +238,7 @@ fun OnboardingScreen(
                 valueRange = 0f..95f
             )
 
-            OutlinedButton(
+            Button(
                 onClick = viewModel::saveAndContinue,
                 enabled = !state.isLoading,
                 modifier = Modifier.fillMaxWidth()

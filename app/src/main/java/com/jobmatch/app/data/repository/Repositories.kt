@@ -152,6 +152,48 @@ class JobRepository @Inject constructor(
         actionTaskDao.setCompleted(taskId, completed)
     }
 
+    suspend fun rescoreJobsForProfile(profile: UserProfile): Int {
+        val existing = jobDao.getAllJobsOnce()
+        if (existing.isEmpty()) return 0
+        val userSkillsNormalized = profile.skills.map { com.jobmatch.app.core.util.SkillNormalizer.normalize(it) }.toSet()
+        val updated = existing.map { entity ->
+            val job = entity.toDomain(json)
+            val matched = job.requiredSkills.filter { req ->
+                val n = com.jobmatch.app.core.util.SkillNormalizer.normalize(req)
+                userSkillsNormalized.contains(n)
+            }
+            val missing = job.requiredSkills.filter { req ->
+                val n = com.jobmatch.app.core.util.SkillNormalizer.normalize(req)
+                !userSkillsNormalized.contains(n)
+            }
+            val skillScore = if (job.requiredSkills.isNotEmpty()) {
+                (matched.size * 100) / job.requiredSkills.size
+            } else {
+                job.metricScores.firstOrNull { it.name == "Required skills" }?.score ?: 50
+            }
+            val titleScore = if (profile.targetRoles.any { role ->
+                    job.title.contains(role, ignoreCase = true) ||
+                        role.split(" ").any { word -> word.length > 2 && job.title.contains(word, ignoreCase = true) }
+                }
+            ) 85 else 45
+            val locScore = if (profile.preferredLocations.any { loc ->
+                    job.location.contains(loc, ignoreCase = true) ||
+                        (loc.equals("Remote", true) && job.workMode == com.jobmatch.app.domain.model.WorkMode.REMOTE)
+                }
+            ) 100 else 40
+            val newTotal = ((skillScore * 40 + 50 * 10 + titleScore * 30 + locScore * 20) / 100).coerceIn(0, 100)
+            val band = com.jobmatch.app.domain.model.ScoreBand.fromScore(newTotal)
+            entity.copy(
+                matchedSkillsJson = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.serializer<String>()), matched),
+                missingSkillsJson = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.serializer<String>()), missing),
+                matchScore = newTotal,
+                scoreBand = band.name
+            )
+        }
+        jobDao.upsertAll(updated)
+        return updated.size
+    }
+
     suspend fun deleteAllUserData() {
         jobDao.deleteAll()
         trackerDao.deleteAll()

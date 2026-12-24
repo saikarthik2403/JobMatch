@@ -8,7 +8,8 @@
 ## Milestones
 - [x] **Milestone 1**: Project setup, navigation, Room, Demo Mode. Debug APK builds. (+ GitHub Actions CI workflow)
   - Verified: `./gradlew testDebugUnitTest assembleDebug` passed (3 unit tests passed, `app-debug.apk` built).
-- [ ] **Milestone 2**: Resume upload, parsing, editable profile.
+- [x] **Milestone 2**: Resume upload, parsing, editable profile.
+  - Verified: PDF (PdfBox-Android), DOCX (`word/document.xml`), plain text parsing, PII sanitizer (`TextSanitizer`), editable Profile with experience/education management and rescoring trigger; 7 unit tests passing.
 - [ ] **Milestone 3**: Adzuna and Remotive, job list and detail.
 - [ ] **Milestone 4**: Local scoring with metrics.
 - [ ] **Milestone 5**: Gemini extraction and scoring with fallback.
