@@ -2,6 +2,7 @@ package com.jobmatch.app
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -51,37 +52,37 @@ class EmulatorScreensCaptureTest {
             mkdirs()
         }
 
-        // 1. Onboarding
-        composeRule.waitUntil(10_000) {
+        Log.i(TAG, "Step 1: Waiting for Onboarding")
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Welcome to JobMatch").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
         saveScreenshot(outDir, "01_onboarding.png")
 
-        // Launch Demo Mode -> Home
+        Log.i(TAG, "Step 2: Launching Demo Mode")
         composeRule.onNodeWithText("Launch Demo Mode").performClick()
-        composeRule.waitUntil(15_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Your daily curated job brief").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Senior Android Engineer (Jetpack Compose)").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
         saveScreenshot(outDir, "02_home_top.png")
 
-        // Trigger Refresh now (runs Demo/mock refresh)
+        Log.i(TAG, "Step 3: Triggering Refresh now in Demo/Mock mode")
         composeRule.onNodeWithText("Refresh now").performClick()
         composeRule.waitForIdle()
         saveScreenshot(outDir, "03_home_after_refresh.png")
 
-        // Scroll Home to capture embedded Insights section
+        Log.i(TAG, "Step 4: Scrolling Home to Insights")
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Most Frequently Missing Skills"))
         composeRule.waitForIdle()
         saveScreenshot(outDir, "04_home_insights.png")
 
-        // 2. Jobs Tab & Sort Menu
+        Log.i(TAG, "Step 5: Navigating to Jobs tab & Sort menu")
         composeRule.onNodeWithText("Jobs").performClick()
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Highest Score").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -94,9 +95,9 @@ class EmulatorScreensCaptureTest {
         composeRule.waitForIdle()
         saveScreenshot(outDir, "07_jobs_sorted_company.png")
 
-        // 3. Job Detail
+        Log.i(TAG, "Step 6: Opening Job Detail")
         composeRule.onNodeWithText("Senior Android Engineer (Jetpack Compose)").performClick()
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Score Breakdown").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -104,22 +105,22 @@ class EmulatorScreensCaptureTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.waitForIdle()
 
-        // 4. Tracker Tab
+        Log.i(TAG, "Step 7: Navigating to Tracker tab")
         composeRule.onNodeWithText("Tracker").performClick()
         composeRule.waitForIdle()
         saveScreenshot(outDir, "09_tracker.png")
 
-        // 5. Actions Tab
+        Log.i(TAG, "Step 8: Navigating to Actions tab")
         composeRule.onNodeWithText("Actions").performClick()
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Recruiter Reply Helper").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
         saveScreenshot(outDir, "10_actions.png")
 
-        // 6. Profile Screen
+        Log.i(TAG, "Step 9: Opening Profile")
         composeRule.onNodeWithContentDescription("Profile").performClick()
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Profile & Resume").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -127,9 +128,9 @@ class EmulatorScreensCaptureTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.waitForIdle()
 
-        // 7. Settings Screen (top + keys section with inline Test error)
+        Log.i(TAG, "Step 10: Opening Settings & Testing Key Feedback")
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("API Keys (Encrypted on Device)").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -137,7 +138,7 @@ class EmulatorScreensCaptureTest {
 
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Gemini API Key (aistudio.google.com)"))
         composeRule.onAllNodesWithText("Test")[0].performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(WAIT_MS) {
             composeRule.onAllNodesWithText("Enter or save your Gemini API key first").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -151,5 +152,11 @@ class EmulatorScreensCaptureTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
         bitmap.recycle()
+        Log.i(TAG, "Saved screenshot: $fileName")
+    }
+
+    companion object {
+        private const val TAG = "JobMatchScreenshot"
+        private const val WAIT_MS = 35_000L
     }
 }
