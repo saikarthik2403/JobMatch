@@ -49,15 +49,14 @@ class EmulatorScreensCaptureTest {
     @Test
     fun captureAllScreensAndRefreshDemoFlow() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val outDir = File(ctx.getExternalFilesDir(null), "screenshots").apply {
+        val outDir = File(ctx.filesDir, "screenshots").apply {
             deleteRecursively()
             mkdirs()
         }
+        Log.i(TAG, "Screenshot output dir: ${outDir.absolutePath}")
         var currentStep = "00_init"
 
         try {
-            saveScreenshot(outDir, "00_launch_debug.png")
-
             currentStep = "01_onboarding"
             Log.i(TAG, "Step 1: Waiting for Onboarding")
             composeRule.waitUntil(WAIT_MS) {
@@ -133,10 +132,14 @@ class EmulatorScreensCaptureTest {
             Log.i(TAG, "Step 8: Navigating to Actions tab")
             composeRule.onNodeWithText("Actions").performClick()
             composeRule.waitUntil(WAIT_MS) {
-                composeRule.onAllNodesWithText("Recruiter Reply Helper").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Review Queue", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.waitForIdle()
             saveScreenshot(outDir, "10_actions.png")
+
+            composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Recruiter Reply Helper"))
+            composeRule.waitForIdle()
+            saveScreenshot(outDir, "10b_actions_reply.png")
 
             currentStep = "09_profile"
             Log.i(TAG, "Step 9: Opening Profile")
