@@ -109,20 +109,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-snapshot-save -gpu swiftshader_indirect -no-window -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            adb shell input keyevent 82 || true
-            adb shell wm dismiss-keyguard || true
-            adb shell svc power stayon true || true
-            set +e
-            ./gradlew connectedDebugAndroidTest --stacktrace
-            TEST_EXIT=$?
-            mkdir -p screenshots
-            adb pull /sdcard/Android/data/com.jobmatch.app/files/screenshots/. ./screenshots/ || true
-            ls -la ./screenshots/
-            if [ $TEST_EXIT -ne 0 ]; then
-              adb logcat -d -s JobMatchScreenshot TestRunner AndroidRuntime | tail -n 100 || true
-              exit $TEST_EXIT
-            fi
+          script: bash ./scripts/ci_emulator_screenshots.sh
 
       - name: Upload Emulator Screenshots
         if: always()
