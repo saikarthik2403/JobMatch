@@ -99,13 +99,15 @@ class JobDetailViewModel @Inject constructor(
             val tailored = uiState.value.tailored ?: return@launch
             val profile = profileRepository.getProfile() ?: return@launch
             runCatching {
-                val file = resumePdfExporter.exportTailoredPdf(
-                    context = context,
-                    profile = profile,
-                    tailored = tailored,
-                    jobTitle = job.title,
-                    company = job.company
-                )
+                val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    resumePdfExporter.exportTailoredPdf(
+                        context = context,
+                        profile = profile,
+                        tailored = tailored,
+                        jobTitle = job.title,
+                        company = job.company
+                    )
+                }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"

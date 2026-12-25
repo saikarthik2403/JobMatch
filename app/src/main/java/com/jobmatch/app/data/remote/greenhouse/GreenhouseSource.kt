@@ -2,18 +2,29 @@ package com.jobmatch.app.data.remote.greenhouse
 
 import com.jobmatch.app.core.datastore.PreferencesRepository
 import com.jobmatch.app.core.util.HtmlUtils
+import com.jobmatch.app.core.util.JsonStreamingReader
 import com.jobmatch.app.data.remote.JobQuery
 import com.jobmatch.app.data.remote.JobSource
 import com.jobmatch.app.data.remote.JobSourceFetchResult
 import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.JobSourceType
 import com.jobmatch.app.domain.model.WorkMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.ResponseBody
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,11 +51,12 @@ data class GreenhouseLocationDto(
 )
 
 interface GreenhouseApi {
+    @Streaming
     @GET("v1/boards/{company}/jobs")
-    suspend fun fetchBoardJobs(
+    suspend fun fetchBoardJobsRaw(
         @Path("company") company: String,
         @Query("content") content: Boolean = true
-    ): GreenhouseJobsResponse
+    ): ResponseBody
 }
 
 object GreenhouseMapper {
@@ -85,41 +97,76 @@ object GreenhouseMapper {
 @Singleton
 class GreenhouseSource @Inject constructor(
     private val api: GreenhouseApi,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val json: Json
 ) : JobSource {
 
     override val sourceType: JobSourceType = JobSourceType.GREENHOUSE
 
-    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult {
+    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult = withContext(Dispatchers.IO) {
         val settings = preferencesRepository.settingsFlow.first()
         if (!settings.greenhouseEnabled) {
-            return JobSourceFetchResult(sourceType, "Greenhouse", emptyList(), skippedReason = "Disabled in Settings")
+            return@withContext JobSourceFetchResult(sourceType, "Greenhouse", emptyList(), skippedReason = "Disabled in Settings")
         }
         val boards = settings.companyBoards.filter { it.ats == JobSourceType.GREENHOUSE && it.enabled }
         if (boards.isEmpty()) {
-            return JobSourceFetchResult(sourceType, "Greenhouse", emptyList(), skippedReason = "No enabled boards")
+            return@withContext JobSourceFetchResult(sourceType, "Greenhouse", emptyList(), skippedReason = "No enabled boards")
         }
 
-        val collected = mutableListOf<JobPosting>()
-        val errors = mutableListOf<String>()
         val now = System.currentTimeMillis()
-        for (board in boards) {
-            runCatching {
-                val resp = api.fetchBoardJobs(board.slug, content = true)
-                collected.addAll(resp.jobs.map { GreenhouseMapper.toDomain(it, board.slug, board.displayName, now) })
-            }.onFailure { err ->
-                errors.add("${board.displayName}: ${err.message}")
-            }
+        val perBoardResults = coroutineScope {
+            boards.map { board ->
+                async {
+                    try {
+                        withTimeout(PER_BOARD_TIMEOUT_MS) {
+                            api.fetchBoardJobsRaw(board.slug, content = true).use { body ->
+                                val boardJobs = mutableListOf<JobPosting>()
+                                var readCount = 0
+                                body.byteStream().use { stream ->
+                                    readCount = JsonStreamingReader.streamArrayField(
+                                        inputStream = stream,
+                                        arrayKey = "jobs",
+                                        maxItems = MAX_JOBS_PER_BOARD,
+                                        json = json,
+                                        deserializer = GreenhouseJobDto.serializer()
+                                    ) { dto ->
+                                        boardJobs.add(
+                                            GreenhouseMapper.toDomain(dto, board.slug, board.displayName, now)
+                                        )
+                                    }
+                                }
+                                Triple(boardJobs, readCount, null as String?)
+                            }
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (err: Exception) {
+                        Triple(emptyList<JobPosting>(), 0, "${board.displayName}: ${err.message}")
+                    }
+                }
+            }.awaitAll()
         }
-        return JobSourceFetchResult(
+
+        val allJobs = perBoardResults.flatMap { it.first }
+        val rawFetched = perBoardResults.sumOf { it.second }
+        val errors = perBoardResults.mapNotNull { it.third }
+        val capped = allJobs.sortedByDescending { it.postedAtEpochMs }.take(MAX_JOBS_TOTAL)
+        val filteredOut = (allJobs.size - capped.size).coerceAtLeast(0)
+
+        JobSourceFetchResult(
             source = sourceType,
             sourceLabel = "Greenhouse",
-            jobs = collected,
-            errorMessage = if (collected.isEmpty() && errors.isNotEmpty()) errors.joinToString("; ") else null
+            jobs = capped,
+            errorMessage = if (capped.isEmpty() && errors.isNotEmpty()) errors.joinToString("; ") else null,
+            rawFetchedCount = rawFetched,
+            filteredOutCount = filteredOut
         )
     }
 
     companion object {
         const val BASE_URL = "https://boards-api.greenhouse.io/"
+        const val MAX_JOBS_PER_BOARD = 25
+        const val MAX_JOBS_TOTAL = 80
+        private const val PER_BOARD_TIMEOUT_MS = 15_000L
     }
 }

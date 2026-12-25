@@ -38,36 +38,46 @@ object LocalJobExtractor {
             }
         }
 
-        val lines = job.description.lines()
+        val requiredBuffer = StringBuilder(minOf(job.description.length, 4096))
+        val preferredBuffer = StringBuilder(512)
         var inPreferredSection = false
         var inRequiredSection = false
 
-        for (line in lines) {
+        for (line in job.description.lineSequence()) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
-            when {
-                preferredHeaderRegex.containsMatchIn(trimmed) && trimmed.length < 70 -> {
-                    inPreferredSection = true
-                    inRequiredSection = false
-                }
-                requiredHeaderRegex.containsMatchIn(trimmed) && trimmed.length < 70 -> {
-                    inRequiredSection = true
-                    inPreferredSection = false
+            if (trimmed.length < 70) {
+                when {
+                    preferredHeaderRegex.containsMatchIn(trimmed) -> {
+                        inPreferredSection = true
+                        inRequiredSection = false
+                    }
+                    requiredHeaderRegex.containsMatchIn(trimmed) -> {
+                        inRequiredSection = true
+                        inPreferredSection = false
+                    }
                 }
             }
+            if (inPreferredSection && !inRequiredSection) {
+                preferredBuffer.append(trimmed).append('\n')
+            } else {
+                requiredBuffer.append(trimmed).append('\n')
+            }
+        }
 
-            val lineSkills = findKnownSkillsInText(trimmed)
-            for (skill in lineSkills) {
-                if (inPreferredSection && !inRequiredSection) {
-                    if (required.none { SkillNormalizer.areEquivalent(it, skill) } &&
-                        preferred.none { SkillNormalizer.areEquivalent(it, skill) }
-                    ) {
-                        preferred.add(skill)
-                    }
-                } else {
-                    if (required.none { SkillNormalizer.areEquivalent(it, skill) }) {
-                        required.add(skill)
-                    }
+        if (requiredBuffer.isNotEmpty()) {
+            for (skill in findKnownSkillsInText(requiredBuffer.toString())) {
+                if (required.none { SkillNormalizer.areEquivalent(it, skill) }) {
+                    required.add(skill)
+                }
+            }
+        }
+        if (preferredBuffer.isNotEmpty()) {
+            for (skill in findKnownSkillsInText(preferredBuffer.toString())) {
+                if (required.none { SkillNormalizer.areEquivalent(it, skill) } &&
+                    preferred.none { SkillNormalizer.areEquivalent(it, skill) }
+                ) {
+                    preferred.add(skill)
                 }
             }
         }
@@ -102,30 +112,42 @@ object LocalJobExtractor {
         )
     }
 
-    fun findKnownSkillsInText(text: String): List<String> {
-        val found = mutableListOf<String>()
-        for (skill in SkillNormalizer.knownSkillDisplayNames()) {
-            val escaped = Regex.escape(skill)
-            if (Regex("(?i)(?:^|[^A-Za-z0-9])$escaped(?:$|[^A-Za-z0-9])").containsMatchIn(text)) {
-                found.add(skill)
-            }
+    private val aliasToCanonical: Map<String, String> = mapOf(
+        "js" to "JavaScript",
+        "ts" to "TypeScript",
+        "k8s" to "Kubernetes",
+        "golang" to "Go",
+        "reactjs" to "React",
+        "nodejs" to "Node.js",
+        "nextjs" to "Next.js",
+        "dagger" to "Hilt"
+    )
+
+    private val canonicalByLower: Map<String, String> = buildMap {
+        SkillNormalizer.knownSkillDisplayNames().forEach { skill ->
+            put(skill.lowercase(), skill)
         }
-        // Check common short synonyms explicitly (e.g. JS, TS, K8s)
-        val extraTokens = mapOf(
-            "js" to "JavaScript",
-            "ts" to "TypeScript",
-            "k8s" to "Kubernetes",
-            "golang" to "Go",
-            "reactjs" to "React",
-            "nodejs" to "Node.js",
-            "nextjs" to "Next.js",
-            "dagger" to "Hilt"
-        )
-        for ((alias, canonical) in extraTokens) {
-            if (Regex("(?i)(?:^|[^A-Za-z0-9])$alias(?:$|[^A-Za-z0-9])").containsMatchIn(text)) {
-                if (found.none { SkillNormalizer.areEquivalent(it, canonical) }) {
-                    found.add(canonical)
-                }
+        aliasToCanonical.forEach { (alias, canonical) ->
+            put(alias.lowercase(), canonical)
+        }
+    }
+
+    private val combinedSkillRegex: Regex = run {
+        val alternation = canonicalByLower.keys
+            .sortedByDescending { it.length }
+            .joinToString("|") { Regex.escape(it) }
+        Regex("(?i)(?<![A-Za-z0-9])(?:$alternation)(?![A-Za-z0-9])")
+    }
+
+    fun findKnownSkillsInText(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val seenNormalized = HashSet<String>()
+        val found = mutableListOf<String>()
+        for (match in combinedSkillRegex.findAll(text)) {
+            val canonical = canonicalByLower[match.value.lowercase()] ?: continue
+            val norm = SkillNormalizer.normalize(canonical)
+            if (seenNormalized.add(norm)) {
+                found.add(canonical)
             }
         }
         return found

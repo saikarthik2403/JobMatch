@@ -30,7 +30,7 @@ import com.jobmatch.app.data.local.entity.TrackerEntity
         AiScoreCacheEntity::class,
         TailoredApplicationEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class JobMatchDatabase : RoomDatabase() {

@@ -3,34 +3,51 @@ package com.jobmatch.app
 import android.content.ComponentName
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.jobmatch.app.core.datastore.PreferencesRepository
 import com.jobmatch.app.core.datastore.ThemeMode
 import com.jobmatch.app.core.security.KeystoreCrypto
 import com.jobmatch.app.data.demo.DemoDataProvider
+import com.jobmatch.app.data.local.EntityMappers.toEntity
 import com.jobmatch.app.data.local.JobMatchDatabase
+import com.jobmatch.app.data.remote.adzuna.AdzunaApi
+import com.jobmatch.app.data.remote.adzuna.AdzunaSource
 import com.jobmatch.app.data.remote.gemini.GeminiApi
 import com.jobmatch.app.data.remote.gemini.GeminiService
+import com.jobmatch.app.data.remote.jsearch.JSearchApi
+import com.jobmatch.app.data.remote.jsearch.JSearchSource
 import com.jobmatch.app.data.repository.JobRepository
 import com.jobmatch.app.data.repository.ProfileRepository
 import com.jobmatch.app.domain.application.ApplicationHelper
-import com.jobmatch.app.domain.model.JobPosting
+import com.jobmatch.app.domain.dedup.JobDeduplicator
 import com.jobmatch.app.domain.model.JobSourceType
 import com.jobmatch.app.domain.model.MetricScore
 import com.jobmatch.app.domain.model.ScoreBand
+import com.jobmatch.app.domain.model.UserProfile
 import com.jobmatch.app.domain.model.WorkMode
 import com.jobmatch.app.domain.resume.ResumeParser
 import com.jobmatch.app.ui.components.EmptyStateView
@@ -38,16 +55,23 @@ import com.jobmatch.app.ui.components.ErrorStateView
 import com.jobmatch.app.ui.components.JobCard
 import com.jobmatch.app.ui.components.LoadingStateView
 import com.jobmatch.app.ui.components.MetricBarRow
+import com.jobmatch.app.ui.screens.jobs.AllJobsScreen
+import com.jobmatch.app.ui.screens.jobs.AllJobsViewModel
 import com.jobmatch.app.ui.screens.onboarding.OnboardingScreen
 import com.jobmatch.app.ui.screens.onboarding.OnboardingViewModel
+import com.jobmatch.app.ui.screens.settings.SettingsScreen
+import com.jobmatch.app.ui.screens.settings.SettingsViewModel
 import com.jobmatch.app.ui.screens.today.TodayScreen
 import com.jobmatch.app.ui.screens.today.TodayViewModel
 import com.jobmatch.app.ui.theme.JobMatchTheme
+import com.jobmatch.app.worker.WorkScheduler
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -80,10 +104,13 @@ class MainFlowUiSmokeTest {
     @get:Rule
     val ruleChain: RuleChain = RuleChain.outerRule(registerActivityRule).around(composeRule)
 
+    private lateinit var context: Context
     private lateinit var database: JobMatchDatabase
     private lateinit var jobRepository: JobRepository
     private lateinit var profileRepository: ProfileRepository
     private lateinit var preferencesRepository: PreferencesRepository
+    private lateinit var geminiService: GeminiService
+    private lateinit var retrofit: Retrofit
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -94,7 +121,7 @@ class MainFlowUiSmokeTest {
 
     @Before
     fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        context = ApplicationProvider.getApplicationContext()
         database = Room.inMemoryDatabaseBuilder(context, JobMatchDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -107,14 +134,13 @@ class MainFlowUiSmokeTest {
             profileDao = database.profileDao(),
             json = json
         )
-        val dummyApi = Retrofit.Builder()
+        retrofit = Retrofit.Builder()
             .baseUrl("https://localhost/")
             .client(OkHttpClient())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-            .create(GeminiApi::class.java)
-        val geminiService = GeminiService(
-            api = dummyApi,
+        geminiService = GeminiService(
+            api = retrofit.create(GeminiApi::class.java),
             cacheDao = database.aiScoreCacheDao(),
             json = json
         )
@@ -145,7 +171,7 @@ class MainFlowUiSmokeTest {
     }
 
     @Test
-    fun onboarding_demoModeFlow_opensTodayScreenAndOpensJobDetailCallback() {
+    fun onboarding_demoModeFlow_opensHomeWithInsightsAndOpensJobDetailCallback() {
         val onboardingVm = OnboardingViewModel(
             profileRepository = profileRepository,
             jobRepository = jobRepository,
@@ -183,7 +209,7 @@ class MainFlowUiSmokeTest {
         composeRule.onNodeWithText("Launch Demo Mode").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("While You Were Away").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Your daily curated job brief").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Senior Android Engineer (Jetpack Compose)")
@@ -191,13 +217,119 @@ class MainFlowUiSmokeTest {
         }
 
         composeRule.onNodeWithText("Demo Mode").assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "Match score measures skill, title, and location overlap only — it is not a probability of getting hired."
-        ).assertIsDisplayed()
-
         composeRule.onNodeWithText("Senior Android Engineer (Jetpack Compose)").performClick()
         assertEquals("demo_1", selectedJobId)
         assertEquals(false, openedActionCenter)
+    }
+
+    @Test
+    fun home_withoutResumeOrWithBelowMinJobs_showsActionableGuidance() {
+        runBlocking {
+            profileRepository.saveProfile(
+                UserProfile(
+                    fullName = "",
+                    skills = emptyList(),
+                    targetRoles = emptyList(),
+                    rawResumeText = "",
+                    minMatchScore = 80
+                )
+            )
+            val lowJob = DemoDataProvider.sampleJobs().first().copy(
+                id = "low_1",
+                matchScore = 45,
+                scoreBand = ScoreBand.WEAK,
+                isNewToday = false
+            )
+            database.jobDao().upsertAll(listOf(lowJob.toEntity(json, JobDeduplicator.buildDedupKey(lowJob))))
+        }
+
+        val todayVm = TodayViewModel(
+            jobRepository = jobRepository,
+            profileRepository = profileRepository,
+            preferencesRepository = preferencesRepository
+        )
+        var uploadClicked = false
+        var viewAllClicked = false
+
+        composeRule.setContent {
+            JobMatchTheme(themeMode = ThemeMode.LIGHT) {
+                TodayScreen(
+                    onJobClick = {},
+                    onOpenActionCenter = {},
+                    onOpenProfile = { uploadClicked = true },
+                    onOpenAllJobs = { viewAllClicked = true },
+                    viewModel = todayVm
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Add your resume or target roles").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Upload resume").performClick()
+        assertTrue(uploadClicked)
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("All 1 jobs are below 80"))
+        composeRule.onNodeWithText("All 1 jobs are below 80").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("View 1 Jobs"))
+        composeRule.onNodeWithText("View 1 Jobs").performClick()
+        assertTrue(viewAllClicked)
+    }
+
+    @Test
+    fun allJobs_narrowWidthAndLargeFont_sortDropdownRendersCompanyAZCleanly() {
+        runBlocking {
+            jobRepository.enableDemoModeAndSeed()
+        }
+        val jobsVm = AllJobsViewModel(jobRepository)
+
+        composeRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(currentDensity.density, fontScale = 1.6f)
+            ) {
+                JobMatchTheme(themeMode = ThemeMode.LIGHT) {
+                    Box(modifier = Modifier.width(320.dp)) {
+                        AllJobsScreen(onJobClick = {}, viewModel = jobsVm)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Highest Score").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Highest Score").performClick()
+        composeRule.onNodeWithText("Company A-Z").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Company A-Z").assertIsDisplayed()
+    }
+
+    @Test
+    fun settings_savedKeyShowsMaskedLast4AndInlineErrorOnEmptyTest() {
+        runBlocking {
+            preferencesRepository.saveGeminiApiKey("AIzaSyTestKeySecret1234")
+        }
+        val settingsVm = SettingsViewModel(
+            preferencesRepository = preferencesRepository,
+            jobRepository = jobRepository,
+            adzunaSource = AdzunaSource(retrofit.create(AdzunaApi::class.java), preferencesRepository),
+            geminiService = geminiService,
+            jSearchSource = JSearchSource(retrofit.create(JSearchApi::class.java), preferencesRepository),
+            workScheduler = WorkScheduler(context)
+        )
+
+        composeRule.setContent {
+            JobMatchTheme(themeMode = ThemeMode.DARK) {
+                SettingsScreen(onBack = {}, onDataDeleted = {}, viewModel = settingsVm)
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Saved ••••1234").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Saved ••••1234").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Replace").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Remove").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -224,12 +356,12 @@ class MainFlowUiSmokeTest {
 
         composeRule.setContent {
             JobMatchTheme(themeMode = ThemeMode.DARK) {
-                Column(modifier = androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     LoadingStateView(message = "Syncing boards...")
                     EmptyStateView(title = "No saved matches", subtitle = "Try another filter")
                     ErrorStateView(message = "No network connection", isOffline = true)
                     MetricBarRow(metric = unstatedMetric)
-                    JobCard(job = snippetJob, onClick = {})
+                    JobCard(job = snippetJob, onClick = {}, onToggleSave = {})
                 }
             }
         }

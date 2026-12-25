@@ -1,5 +1,6 @@
 package com.jobmatch.app.ui.screens.tracker
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,9 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -35,6 +39,8 @@ import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.TrackerStatus
 import com.jobmatch.app.ui.components.EmptyStateView
 import com.jobmatch.app.ui.components.JobCard
+import com.jobmatch.app.ui.theme.JobMatchCorners
+import com.jobmatch.app.ui.theme.JobMatchSpacing
 
 @Composable
 fun TrackerScreen(
@@ -49,15 +55,15 @@ fun TrackerScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = JobMatchSpacing.md, vertical = JobMatchSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(JobMatchSpacing.xs)
         ) {
             TrackerStatus.entries.forEach { status ->
                 val count = state.jobsByStatus[status]?.size ?: 0
                 FilterChip(
                     selected = state.selectedStatus == status,
                     onClick = { viewModel.selectStatus(status) },
-                    label = { Text("${status.label} ($count)") }
+                    label = { Text("${status.label} ($count)", maxLines = 1) }
                 )
             }
         }
@@ -66,23 +72,29 @@ fun TrackerScreen(
         if (currentJobs.isEmpty()) {
             EmptyStateView(
                 title = "No ${state.selectedStatus.label.lowercase()} jobs",
-                subtitle = "Save jobs or confirm applications from Job Details to track them here."
+                subtitle = "Save jobs or confirm applications from Job Details to track your pipeline here."
             )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(JobMatchSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.sm)
             ) {
                 items(currentJobs, key = { it.id }) { job ->
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         JobCard(job = job, onClick = { onJobClick(job.id) })
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(JobMatchCorners.inner),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .padding(horizontal = JobMatchSpacing.sm, vertical = JobMatchSpacing.xs),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = job.trackerNotes.ifBlank { "No notes yet" },
@@ -91,7 +103,7 @@ fun TrackerScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = { editingJob = job }) {
-                                    Text("Edit / Move")
+                                    Text("Edit / Move", maxLines = 1)
                                 }
                             }
                         }
@@ -135,21 +147,15 @@ fun TrackerScreen(
                 Button(onClick = {
                     viewModel.updateStatusAndNotes(job.id, status, notes)
                     editingJob = null
-                }) {
-                    Text("Save")
-                }
+                }) { Text("Save") }
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = {
                         viewModel.updateStatusAndNotes(job.id, null, "")
                         editingJob = null
-                    }) {
-                        Text("Remove")
-                    }
-                    TextButton(onClick = { editingJob = null }) {
-                        Text("Cancel")
-                    }
+                    }) { Text("Remove") }
+                    TextButton(onClick = { editingJob = null }) { Text("Cancel") }
                 }
             }
         )

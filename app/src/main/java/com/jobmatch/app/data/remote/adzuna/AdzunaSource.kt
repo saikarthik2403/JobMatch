@@ -128,20 +128,20 @@ class AdzunaSource @Inject constructor(
 
     override val sourceType: JobSourceType = JobSourceType.ADZUNA
 
-    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult {
+    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val settings = preferencesRepository.settingsFlow.first()
         if (!settings.adzunaEnabled) {
-            return JobSourceFetchResult(sourceType, "Adzuna", emptyList(), skippedReason = "Disabled in Settings")
+            return@withContext JobSourceFetchResult(sourceType, "Adzuna", emptyList(), skippedReason = "Disabled in Settings")
         }
         val (appId, appKey) = preferencesRepository.getAdzunaCredentials()
         if (appId.isBlank() || appKey.isBlank()) {
-            return JobSourceFetchResult(sourceType, "Adzuna", emptyList(), skippedReason = "Missing Adzuna API credentials")
+            return@withContext JobSourceFetchResult(sourceType, "Adzuna", emptyList(), skippedReason = "Missing Adzuna API credentials")
         }
         if (!preferencesRepository.canConsumeDailyQuota(JobSourceType.ADZUNA, MAX_DAILY_CALLS)) {
-            return JobSourceFetchResult(sourceType, "Adzuna", emptyList(), skippedReason = "Daily 100-call cap reached")
+            return@withContext JobSourceFetchResult(sourceType, "Adzuna", emptyList(), skippedReason = "Daily 100-call cap reached")
         }
 
-        return runCatching {
+        try {
             val whereParam = query.where.takeIf { it.isNotBlank() && !it.equals("Remote", ignoreCase = true) }
             val resp = api.searchIndiaJobs(
                 page = 1,
@@ -153,9 +153,18 @@ class AdzunaSource @Inject constructor(
             )
             preferencesRepository.incrementDailyQuota(JobSourceType.ADZUNA, 1)
             val now = System.currentTimeMillis()
-            val mapped = resp.results.map { AdzunaMapper.toDomain(it, now) }
-            JobSourceFetchResult(sourceType, "Adzuna", mapped)
-        }.getOrElse { err ->
+            val mapped = resp.results.take(60).map { AdzunaMapper.toDomain(it, now) }
+            val filtered = (resp.results.size - mapped.size).coerceAtLeast(0)
+            JobSourceFetchResult(
+                source = sourceType,
+                sourceLabel = "Adzuna",
+                jobs = mapped,
+                rawFetchedCount = resp.results.size,
+                filteredOutCount = filtered
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
             JobSourceFetchResult(
                 source = sourceType,
                 sourceLabel = "Adzuna",
@@ -165,17 +174,23 @@ class AdzunaSource @Inject constructor(
         }
     }
 
-    suspend fun testCredentials(appId: String, appKey: String): Result<Int> = runCatching {
-        val resp = api.searchIndiaJobs(
-            page = 1,
-            appId = appId.trim(),
-            appKey = appKey.trim(),
-            what = "software",
-            where = "India",
-            maxDaysOld = 14,
-            resultsPerPage = 5
-        )
-        resp.results.size
+    suspend fun testCredentials(appId: String, appKey: String): Result<Int> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val resp = api.searchIndiaJobs(
+                page = 1,
+                appId = appId.trim(),
+                appKey = appKey.trim(),
+                what = "software",
+                where = "India",
+                maxDaysOld = 14,
+                resultsPerPage = 5
+            )
+            Result.success(resp.results.size)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            Result.failure(err)
+        }
     }
 
     companion object {

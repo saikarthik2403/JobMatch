@@ -100,27 +100,36 @@ class JSearchSource @Inject constructor(
 
     override val sourceType: JobSourceType = JobSourceType.JSEARCH
 
-    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult {
+    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val settings = preferencesRepository.settingsFlow.first()
         if (!settings.jsearchEnabled) {
-            return JobSourceFetchResult(sourceType, "JSearch", emptyList(), skippedReason = "Off by default")
+            return@withContext JobSourceFetchResult(sourceType, "JSearch", emptyList(), skippedReason = "Off by default")
         }
         val key = preferencesRepository.getJSearchApiKey()
         if (key.isBlank()) {
-            return JobSourceFetchResult(sourceType, "JSearch", emptyList(), skippedReason = "Missing JSearch API key")
+            return@withContext JobSourceFetchResult(sourceType, "JSearch", emptyList(), skippedReason = "Missing JSearch API key")
         }
         if (!preferencesRepository.canConsumeDailyQuota(JobSourceType.JSEARCH, MAX_DAILY_CALLS)) {
-            return JobSourceFetchResult(sourceType, "JSearch", emptyList(), skippedReason = "Daily 6-call cap reached")
+            return@withContext JobSourceFetchResult(sourceType, "JSearch", emptyList(), skippedReason = "Daily 6-call cap reached")
         }
 
-        return runCatching {
+        try {
             val q = "${query.what} in ${query.where}".trim()
             val resp = api.searchJobs(apiKey = key, query = q)
             preferencesRepository.incrementDailyQuota(JobSourceType.JSEARCH, 1)
             val now = System.currentTimeMillis()
-            val mapped = resp.data.map { JSearchMapper.toDomain(it, now) }
-            JobSourceFetchResult(sourceType, "JSearch", mapped)
-        }.getOrElse { err ->
+            val mapped = resp.data.take(60).map { JSearchMapper.toDomain(it, now) }
+            val filtered = (resp.data.size - mapped.size).coerceAtLeast(0)
+            JobSourceFetchResult(
+                source = sourceType,
+                sourceLabel = "JSearch",
+                jobs = mapped,
+                rawFetchedCount = resp.data.size,
+                filteredOutCount = filtered
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
             JobSourceFetchResult(
                 source = sourceType,
                 sourceLabel = "JSearch",
@@ -130,9 +139,15 @@ class JSearchSource @Inject constructor(
         }
     }
 
-    suspend fun testKey(apiKey: String): Result<Int> = runCatching {
-        val resp = api.searchJobs(apiKey = apiKey.trim(), query = "Software Engineer in India")
-        resp.data.size
+    suspend fun testKey(apiKey: String): Result<Int> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val resp = api.searchJobs(apiKey = apiKey.trim(), query = "Software Engineer in India")
+            Result.success(resp.data.size)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            Result.failure(err)
+        }
     }
 
     companion object {

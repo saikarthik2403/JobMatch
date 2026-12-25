@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,7 +62,7 @@ class ProfileViewModel @Inject constructor(
             errorMessage = err,
             isParsing = parsing
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = ProfileUiState()
@@ -121,7 +122,9 @@ class ProfileViewModel @Inject constructor(
                 resumeParser.extractTextFromUri(context, uri)
             }
             res.onSuccess { text ->
-                val parsed = resumeParser.parseResumeText(text, uiState.value.profile)
+                val parsed = withContext(Dispatchers.Default) {
+                    resumeParser.parseResumeText(text, uiState.value.profile)
+                }
                 profileRepository.saveProfile(parsed)
                 val rescored = jobRepository.rescoreJobsForProfile(parsed)
                 statusMessage.value = "Resume parsed (${parsed.skills.size} skills) • $rescored job(s) rescored"

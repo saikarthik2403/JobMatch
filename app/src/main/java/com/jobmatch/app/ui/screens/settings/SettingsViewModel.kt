@@ -17,18 +17,32 @@ import com.jobmatch.app.domain.model.CompanyBoardConfig
 import com.jobmatch.app.domain.model.JobSourceType
 import com.jobmatch.app.worker.WorkScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
+
+sealed interface KeyTestState {
+    data object Idle : KeyTestState
+    data object Testing : KeyTestState
+    data class Success(val message: String) : KeyTestState
+    data class Error(val message: String) : KeyTestState
+}
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val availableModels: List<GeminiModelOption> = emptyList(),
+    val geminiKeyState: KeyTestState = KeyTestState.Idle,
+    val adzunaKeyState: KeyTestState = KeyTestState.Idle,
+    val jsearchKeyState: KeyTestState = KeyTestState.Idle,
+    val modelsLoading: Boolean = false,
+    val modelsError: String? = null,
     val statusMessage: String? = null,
     val isTesting: Boolean = false,
     val dataCleared: Boolean = false
@@ -45,22 +59,53 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val availableModels = MutableStateFlow<List<GeminiModelOption>>(emptyList())
+    private val geminiKeyState = MutableStateFlow<KeyTestState>(KeyTestState.Idle)
+    private val adzunaKeyState = MutableStateFlow<KeyTestState>(KeyTestState.Idle)
+    private val jsearchKeyState = MutableStateFlow<KeyTestState>(KeyTestState.Idle)
+    private val modelsLoading = MutableStateFlow(false)
+    private val modelsError = MutableStateFlow<String?>(null)
     private val statusMessage = MutableStateFlow<String?>(null)
-    private val isTesting = MutableStateFlow(false)
     private val dataCleared = MutableStateFlow(false)
+
+    private val keyStatesFlow = combine(
+        geminiKeyState,
+        adzunaKeyState,
+        jsearchKeyState,
+        modelsLoading,
+        modelsError
+    ) { gem, adz, js, loading, modErr ->
+        KeyStatesBundle(gem, adz, js, loading, modErr)
+    }
+
+    private data class KeyStatesBundle(
+        val gemini: KeyTestState,
+        val adzuna: KeyTestState,
+        val jsearch: KeyTestState,
+        val modelsLoading: Boolean,
+        val modelsError: String?
+    )
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.settingsFlow,
         availableModels,
+        keyStatesFlow,
         statusMessage,
-        isTesting,
         dataCleared
-    ) { settings, models, msg, testing, cleared ->
+    ) { settings, models, keys, msg, cleared ->
+        val anyTesting = keys.gemini == KeyTestState.Testing ||
+            keys.adzuna == KeyTestState.Testing ||
+            keys.jsearch == KeyTestState.Testing ||
+            keys.modelsLoading
         SettingsUiState(
             settings = settings,
             availableModels = models,
+            geminiKeyState = keys.gemini,
+            adzunaKeyState = keys.adzuna,
+            jsearchKeyState = keys.jsearch,
+            modelsLoading = keys.modelsLoading,
+            modelsError = keys.modelsError,
             statusMessage = msg,
-            isTesting = testing,
+            isTesting = anyTesting,
             dataCleared = cleared
         )
     }.stateIn(
@@ -70,36 +115,45 @@ class SettingsViewModel @Inject constructor(
     )
 
     fun saveGeminiKey(key: String) {
+        if (key.isBlank()) return
         viewModelScope.launch {
             preferencesRepository.saveGeminiApiKey(key)
-            statusMessage.value = "Gemini key encrypted & saved in Android Keystore"
+            geminiKeyState.value = KeyTestState.Success("Saved securely (••••${key.trim().takeLast(4)})")
+        }
+    }
+
+    fun removeGeminiKey() {
+        viewModelScope.launch {
+            preferencesRepository.saveGeminiApiKey("")
+            geminiKeyState.value = KeyTestState.Idle
         }
     }
 
     fun testGeminiConnection(inputKey: String) {
         viewModelScope.launch {
-            isTesting.value = true
+            geminiKeyState.value = KeyTestState.Testing
             val key = inputKey.trim().ifBlank { preferencesRepository.getGeminiApiKey() }
             if (key.isBlank()) {
-                statusMessage.value = "Enter or save your Gemini API key first"
-                isTesting.value = false
+                geminiKeyState.value = KeyTestState.Error("Enter or save your Gemini API key first")
                 return@launch
             }
             val model = uiState.value.settings.selectedGeminiModel
             geminiService.testConnection(key, model)
-                .onSuccess { msg -> statusMessage.value = msg }
-                .onFailure { err -> statusMessage.value = "Gemini test failed: ${err.message}" }
-            isTesting.value = false
+                .onSuccess { msg -> geminiKeyState.value = KeyTestState.Success(msg) }
+                .onFailure { err ->
+                    geminiKeyState.value = KeyTestState.Error(err.message ?: "Gemini connection failed")
+                }
         }
     }
 
     fun loadFreeTierGeminiModels(inputKey: String) {
         viewModelScope.launch {
-            isTesting.value = true
+            modelsLoading.value = true
+            modelsError.value = null
             val key = inputKey.trim().ifBlank { preferencesRepository.getGeminiApiKey() }
             if (key.isBlank()) {
-                statusMessage.value = "Enter or save your Gemini API key to load models"
-                isTesting.value = false
+                modelsError.value = "Enter or save your Gemini API key to load models"
+                modelsLoading.value = false
                 return@launch
             }
             geminiService.listFreeTierModels(key)
@@ -108,70 +162,84 @@ class SettingsViewModel @Inject constructor(
                     statusMessage.value = "Loaded ${list.size} free-tier Gemini models"
                 }
                 .onFailure { err ->
-                    statusMessage.value = "Failed to load models: ${err.message}"
+                    modelsError.value = err.message ?: "Failed to load models"
                 }
-            isTesting.value = false
+            modelsLoading.value = false
         }
     }
 
     fun selectGeminiModel(modelId: String) {
         viewModelScope.launch {
             preferencesRepository.setSelectedGeminiModel(modelId)
-            statusMessage.value = "Selected Gemini model: $modelId"
+            statusMessage.value = "Selected model: $modelId"
         }
     }
 
     fun saveAdzunaKeys(appId: String, appKey: String) {
+        if (appId.isBlank() || appKey.isBlank()) return
         viewModelScope.launch {
             preferencesRepository.saveAdzunaCredentials(appId, appKey)
-            statusMessage.value = "Adzuna credentials encrypted & saved"
+            adzunaKeyState.value = KeyTestState.Success("Saved securely (ID ••••${appId.trim().takeLast(4)})")
+        }
+    }
+
+    fun removeAdzunaKeys() {
+        viewModelScope.launch {
+            preferencesRepository.saveAdzunaCredentials("", "")
+            adzunaKeyState.value = KeyTestState.Idle
         }
     }
 
     fun testAdzunaConnection(inputAppId: String, inputAppKey: String) {
         viewModelScope.launch {
-            isTesting.value = true
+            adzunaKeyState.value = KeyTestState.Testing
             val (id, key) = if (inputAppId.isNotBlank() && inputAppKey.isNotBlank()) {
                 inputAppId.trim() to inputAppKey.trim()
             } else {
                 preferencesRepository.getAdzunaCredentials()
             }
             if (id.isBlank() || key.isBlank()) {
-                statusMessage.value = "Enter or save Adzuna App ID & Key first"
-                isTesting.value = false
+                adzunaKeyState.value = KeyTestState.Error("Enter or save Adzuna App ID & App Key first")
                 return@launch
             }
             adzunaSource.testCredentials(id, key)
                 .onSuccess { count ->
-                    statusMessage.value = "Adzuna test OK: received $count sample India jobs"
+                    adzunaKeyState.value = KeyTestState.Success("Connected: $count sample India jobs returned")
                 }
                 .onFailure { err ->
-                    statusMessage.value = "Adzuna test failed: ${err.message}"
+                    adzunaKeyState.value = KeyTestState.Error(err.message ?: "Adzuna connection failed")
                 }
-            isTesting.value = false
         }
     }
 
     fun saveJSearchKey(key: String) {
+        if (key.isBlank()) return
         viewModelScope.launch {
             preferencesRepository.saveJSearchApiKey(key)
-            statusMessage.value = "JSearch key encrypted & saved"
+            jsearchKeyState.value = KeyTestState.Success("Saved securely (••••${key.trim().takeLast(4)})")
+        }
+    }
+
+    fun removeJSearchKey() {
+        viewModelScope.launch {
+            preferencesRepository.saveJSearchApiKey("")
+            jsearchKeyState.value = KeyTestState.Idle
         }
     }
 
     fun testJSearchConnection(inputKey: String) {
         viewModelScope.launch {
-            isTesting.value = true
+            jsearchKeyState.value = KeyTestState.Testing
             val key = inputKey.trim().ifBlank { preferencesRepository.getJSearchApiKey() }
             if (key.isBlank()) {
-                statusMessage.value = "Enter or save JSearch key first"
-                isTesting.value = false
+                jsearchKeyState.value = KeyTestState.Error("Enter or save JSearch key first")
                 return@launch
             }
             jSearchSource.testKey(key)
-                .onSuccess { count -> statusMessage.value = "JSearch test OK: received $count jobs" }
-                .onFailure { err -> statusMessage.value = "JSearch test failed: ${err.message}" }
-            isTesting.value = false
+                .onSuccess { count -> jsearchKeyState.value = KeyTestState.Success("Connected: $count jobs returned") }
+                .onFailure { err ->
+                    jsearchKeyState.value = KeyTestState.Error(err.message ?: "JSearch connection failed")
+                }
         }
     }
 
@@ -249,8 +317,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val jsonText = jobRepository.exportAllDataJson()
-                val outFile = File(context.cacheDir, "jobmatch_export.json")
-                outFile.writeText(jsonText)
+                val outFile = withContext(Dispatchers.IO) {
+                    File(context.cacheDir, "jobmatch_export.json").apply { writeText(jsonText) }
+                }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"

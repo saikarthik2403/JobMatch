@@ -2,6 +2,7 @@ package com.jobmatch.app.ui.screens.detail
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,9 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -29,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -38,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,12 +63,15 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jobmatch.app.domain.model.TrackerStatus
+import com.jobmatch.app.ui.components.CompanyAvatar
 import com.jobmatch.app.ui.components.LoadingStateView
 import com.jobmatch.app.ui.components.MetaChip
 import com.jobmatch.app.ui.components.MetricBarRow
 import com.jobmatch.app.ui.components.ScoreBandBadge
 import com.jobmatch.app.ui.components.ScoreDisclaimerBanner
 import com.jobmatch.app.ui.components.ScoreRing
+import com.jobmatch.app.ui.theme.JobMatchCorners
+import com.jobmatch.app.ui.theme.JobMatchSpacing
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -78,6 +87,8 @@ fun JobDetailScreen(
     var showTailorDialog by remember { mutableStateOf(false) }
     var showMessagesDialog by remember { mutableStateOf(false) }
 
+    val current = state.job
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -88,10 +99,10 @@ fun JobDetailScreen(
                     }
                 },
                 actions = {
-                    state.job?.let { current ->
+                    current?.let { job ->
                         IconButton(onClick = viewModel::markSaved) {
                             Icon(
-                                imageVector = if (current.trackerStatus == TrackerStatus.SAVED) {
+                                imageVector = if (job.trackerStatus == TrackerStatus.SAVED) {
                                     Icons.Outlined.Bookmark
                                 } else {
                                     Icons.Outlined.BookmarkBorder
@@ -102,9 +113,58 @@ fun JobDetailScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (current != null) {
+                val applyUrl = current.applyUrl.ifBlank { current.sourceUrl }
+                val isSaved = current.trackerStatus == TrackerStatus.SAVED
+                Surface(
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = JobMatchSpacing.md, vertical = JobMatchSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(JobMatchSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::markSaved,
+                            shape = RoundedCornerShape(JobMatchCorners.button)
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isSaved) "Saved" else "Save")
+                        }
+                        Button(
+                            onClick = {
+                                if (applyUrl.isNotBlank()) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(applyUrl)))
+                                        showApplyConfirmDialog = true
+                                    }
+                                }
+                            },
+                            enabled = applyUrl.isNotBlank(),
+                            shape = RoundedCornerShape(JobMatchCorners.button),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Apply Now")
+                        }
+                    }
+                }
+            }
         }
     ) { padding ->
-        val current = state.job
         if (current == null) {
             LoadingStateView(modifier = Modifier.padding(padding))
             return@Scaffold
@@ -115,58 +175,106 @@ fun JobDetailScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(JobMatchSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.md)
         ) {
             state.statusMessage?.let { msg ->
-                Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                Surface(
+                    shape = RoundedCornerShape(JobMatchCorners.inner),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(JobMatchSpacing.sm)
+                    )
+                }
             }
             if (state.isPreparing) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Large Hero Score Header
+            Card(
+                shape = RoundedCornerShape(JobMatchCorners.card),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = current.title, style = MaterialTheme.typography.headlineMedium)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${current.company} • ${current.location} • ${current.workMode.label}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (current.salaryText.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = current.salaryText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(JobMatchSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.sm)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(JobMatchSpacing.xs)
+                            ) {
+                                CompanyAvatar(companyName = current.company, size = 40.dp)
+                                Text(
+                                    text = current.company,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = current.title,
+                                style = MaterialTheme.typography.headlineMedium
+                            )
+                            Text(
+                                text = "${current.location} • ${current.workMode.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (current.salaryText.isNotBlank()) {
+                                Text(
+                                    text = current.salaryText,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(JobMatchSpacing.sm))
+                        ScoreRing(score = current.matchScore, band = current.scoreBand, size = 84.dp)
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ScoreBandBadge(current.scoreBand)
+                        MetaChip(current.sourceAttribution)
+                        if (current.isBasicScore) MetaChip("Basic score")
+                        if (current.isLowConfidence) MetaChip("Low confidence (snippet)")
+                        current.trackerStatus?.let { MetaChip("Tracker: ${it.label}") }
                     }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                ScoreRing(score = current.matchScore, band = current.scoreBand, size = 68.dp)
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ScoreBandBadge(current.scoreBand)
-                MetaChip(current.sourceAttribution)
-                if (current.isBasicScore) MetaChip("Basic score")
-                if (current.isLowConfidence) MetaChip("Low confidence (snippet)")
-                current.trackerStatus?.let { MetaChip("Tracker: ${it.label}") }
             }
 
             ScoreDisclaimerBanner()
 
-            Card {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Score Breakdown", style = MaterialTheme.typography.titleMedium)
+            // Metric Breakdown Card
+            Card(
+                shape = RoundedCornerShape(JobMatchCorners.card),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(JobMatchSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.sm)
+                ) {
+                    Text("Score Breakdown", style = MaterialTheme.typography.titleLarge)
                     current.metricScores.forEach { metric ->
                         MetricBarRow(metric)
                     }
@@ -174,16 +282,31 @@ fun JobDetailScreen(
             }
 
             if (current.explanation.isNotBlank()) {
-                Card {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Card(
+                    shape = RoundedCornerShape(JobMatchCorners.card),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(JobMatchSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.xs)
+                    ) {
                         Text("Why this score", style = MaterialTheme.typography.titleMedium)
                         Text(current.explanation, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
 
-            Card {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Skills Card
+            Card(
+                shape = RoundedCornerShape(JobMatchCorners.card),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(JobMatchSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.sm)
+                ) {
                     Text("Matched Skills (${current.matchedSkills.size})", style = MaterialTheme.typography.titleMedium)
                     if (current.matchedSkills.isEmpty()) {
                         Text("No direct skill overlap detected yet.", style = MaterialTheme.typography.bodyMedium)
@@ -209,8 +332,15 @@ fun JobDetailScreen(
             }
 
             if (current.improvementTips.isNotEmpty()) {
-                Card {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Card(
+                    shape = RoundedCornerShape(JobMatchCorners.card),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(JobMatchSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text("Resume Improvement Tips", style = MaterialTheme.typography.titleMedium)
                         current.improvementTips.forEach { tip ->
                             Text("• $tip", style = MaterialTheme.typography.bodyMedium)
@@ -219,16 +349,18 @@ fun JobDetailScreen(
                 }
             }
 
-            Row(
+            // Application Prep Actions
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(JobMatchSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.xs)
             ) {
                 OutlinedButton(
                     onClick = {
                         if (state.tailored == null) viewModel.prepareTailoredAndMessages()
                         showTailorDialog = true
                     },
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(JobMatchCorners.button)
                 ) {
                     Text("Tailor resume")
                 }
@@ -237,45 +369,38 @@ fun JobDetailScreen(
                         if (state.tailored == null) viewModel.prepareTailoredAndMessages()
                         showMessagesDialog = true
                     },
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(JobMatchCorners.button)
                 ) {
                     Text("Write messages")
                 }
+                OutlinedButton(
+                    onClick = {
+                        val searchUrl = "https://www.linkedin.com/search/results/people/?keywords=${Uri.encode(current.company)}"
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl))) }
+                    },
+                    shape = RoundedCornerShape(JobMatchCorners.button)
+                ) {
+                    Icon(Icons.Outlined.PeopleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Find Referrals")
+                }
             }
 
-            OutlinedButton(
-                onClick = {
-                    val searchUrl = "https://www.linkedin.com/search/results/people/?keywords=${Uri.encode(current.company)}"
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(searchUrl))) }
-                },
-                modifier = Modifier.fillMaxWidth()
+            // Full Description Card
+            Card(
+                shape = RoundedCornerShape(JobMatchCorners.card),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Icon(Icons.Outlined.PeopleOutline, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Find Referrals at ${current.company} (Browser)")
-            }
-
-            Button(
-                onClick = {
-                    val url = current.applyUrl.ifBlank { current.sourceUrl }
-                    if (url.isNotBlank()) {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            showApplyConfirmDialog = true
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Apply on ${current.source.displayName}")
-            }
-
-            Card {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.padding(JobMatchSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text("Job Description", style = MaterialTheme.typography.titleMedium)
-                    Text(current.description, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = current.description.ifBlank { "No full description provided by source." },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     if (current.sourceUrl.isNotBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -286,6 +411,7 @@ fun JobDetailScreen(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(JobMatchSpacing.md))
         }
     }
 
@@ -324,19 +450,17 @@ fun JobDetailScreen(
             },
             confirmButton = {
                 if (tailored != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!tailored.isApproved) {
-                            Button(onClick = viewModel::approveTailored) {
-                                Icon(Icons.Outlined.CheckCircle, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Approve")
-                            }
-                        } else {
-                            Button(onClick = { viewModel.exportTailoredPdf(context) }) {
-                                Icon(Icons.Outlined.PictureAsPdf, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Export PDF")
-                            }
+                    if (!tailored.isApproved) {
+                        Button(onClick = viewModel::approveTailored) {
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Approve")
+                        }
+                    } else {
+                        Button(onClick = { viewModel.exportTailoredPdf(context) }) {
+                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Export PDF")
                         }
                     }
                 }
@@ -370,7 +494,7 @@ fun JobDetailScreen(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             labels.forEachIndexed { i, lbl ->
                                 FilterChip(
                                     selected = tab == i,
@@ -380,7 +504,7 @@ fun JobDetailScreen(
                             }
                         }
                         Text(activeText, style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
                                 clipboard.setText(AnnotatedString(activeText))
                             }) {

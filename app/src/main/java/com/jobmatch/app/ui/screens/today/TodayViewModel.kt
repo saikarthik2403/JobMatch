@@ -8,19 +8,41 @@ import com.jobmatch.app.data.repository.JobRepository
 import com.jobmatch.app.data.repository.ProfileRepository
 import com.jobmatch.app.domain.model.ActionTask
 import com.jobmatch.app.domain.model.JobPosting
+import com.jobmatch.app.domain.model.RefreshProgressState
 import com.jobmatch.app.domain.model.RunLogEntry
+import com.jobmatch.app.domain.model.ScoreBand
 import com.jobmatch.app.domain.model.TailoredApplication
+import com.jobmatch.app.domain.model.TrackerStatus
+import com.jobmatch.app.domain.model.UserProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
+data class HomeInsightsSummary(
+    val totalJobs: Int = 0,
+    val strongCount: Int = 0,
+    val goodCount: Int = 0,
+    val weakCount: Int = 0,
+    val jobsPerDay: List<Pair<String, Int>> = emptyList(),
+    val topMissingSkills: List<Pair<String, Int>> = emptyList()
+)
+
 data class TodayUiState(
+    val userName: String = "",
+    val hasResumeOrRoles: Boolean = true,
     val jobs: List<JobPosting> = emptyList(),
+    val totalAllJobsCount: Int = 0,
+    val belowMinCount: Int = 0,
     val strongMatchesCount: Int = 0,
     val aboveMinCount: Int = 0,
     val topScore: Int = 0,
@@ -29,6 +51,8 @@ data class TodayUiState(
     val minMatchScore: Int = 60,
     val demoModeEnabled: Boolean = false,
     val runLogs: List<RunLogEntry> = emptyList(),
+    val refreshProgress: RefreshProgressState = RefreshProgressState(),
+    val insights: HomeInsightsSummary = HomeInsightsSummary(),
     val isRefreshing: Boolean = false,
     val refreshMessage: String? = null
 )
@@ -40,80 +64,140 @@ class TodayViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository
 ) : ViewModel() {
 
-    private val isRefreshing = MutableStateFlow(false)
-    private val refreshMessage = MutableStateFlow<String?>(null)
+    private val localMessage = MutableStateFlow<String?>(null)
+    private val fmt = DateTimeFormatter.ofPattern("dd MMM")
 
-    val uiState: StateFlow<TodayUiState> = combine(
+    private val baseDataFlow = combine(
         jobRepository.observeTodayJobs(),
+        jobRepository.observeAllJobs(),
         jobRepository.observeActionTasks(),
         jobRepository.observeAllTailoredApplications(),
-        jobRepository.observeRunLogs(),
-        profileRepository.observeProfile(),
-        preferencesRepository.settingsFlow,
-        isRefreshing,
-        refreshMessage
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val jobs = values[0] as List<JobPosting>
-        @Suppress("UNCHECKED_CAST")
-        val tasks = values[1] as List<ActionTask>
-        @Suppress("UNCHECKED_CAST")
-        val tailored = values[2] as List<TailoredApplication>
-        @Suppress("UNCHECKED_CAST")
-        val logs = values[3] as List<RunLogEntry>
-        val profile = values[4] as com.jobmatch.app.domain.model.UserProfile?
-        val settings = values[5] as AppSettings
-        val refreshing = values[6] as Boolean
-        val msg = values[7] as String?
+        jobRepository.observeRunLogs()
+    ) { todayJobs, allJobs, tasks, tailored, logs ->
+        BaseHomeData(todayJobs, allJobs, tasks, tailored, logs)
+    }
 
-        val minScore = profile?.minMatchScore ?: 60
-        val sorted = jobs.sortedByDescending { it.matchScore }
-        TodayUiState(
-            jobs = sorted,
-            strongMatchesCount = sorted.count { it.matchScore >= 80 },
-            aboveMinCount = sorted.count { it.matchScore >= minScore },
-            topScore = sorted.maxOfOrNull { it.matchScore } ?: 0,
-            draftsReadyCount = tailored.count { !it.isApproved },
-            pendingTasksCount = tasks.count { !it.isCompleted },
-            minMatchScore = minScore,
-            demoModeEnabled = settings.demoModeEnabled,
-            runLogs = logs,
-            isRefreshing = refreshing,
-            refreshMessage = msg
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = TodayUiState()
+    private data class BaseHomeData(
+        val todayJobs: List<JobPosting>,
+        val allJobs: List<JobPosting>,
+        val tasks: List<ActionTask>,
+        val tailored: List<TailoredApplication>,
+        val logs: List<RunLogEntry>
     )
 
-    fun refreshNow() {
-        viewModelScope.launch {
-            isRefreshing.value = true
-            refreshMessage.value = null
-            runCatching {
-                val summary = jobRepository.refreshLiveOrDemo()
-                val errNote = if (summary.sourceErrors.isNotEmpty()) {
-                    " (${summary.sourceErrors.size} source warning)"
-                } else ""
-                refreshMessage.value = "Fetched ${summary.fetchedCount} jobs • ${summary.newSavedCount} new$errNote"
-            }.onFailure { err ->
-                refreshMessage.value = err.message ?: "Refresh failed"
-            }
-            isRefreshing.value = false
+    val uiState: StateFlow<TodayUiState> = combine(
+        baseDataFlow,
+        profileRepository.observeProfile(),
+        preferencesRepository.settingsFlow,
+        jobRepository.refreshProgress,
+        localMessage
+    ) { base, profile, settings, progress, manualMsg ->
+        val minScore = profile?.minMatchScore ?: 60
+        val sortedToday = base.todayJobs.sortedByDescending { it.matchScore }
+        val sortedAll = base.allJobs.sortedByDescending { it.matchScore }
+        val visibleHomeJobs = if (sortedToday.any { it.matchScore >= minScore }) {
+            sortedToday.filter { it.matchScore >= minScore }
+        } else {
+            sortedToday
         }
+
+        val hasResume = profile != null && (
+            profile.rawResumeText.isNotBlank() ||
+                profile.skills.isNotEmpty() ||
+                profile.targetRoles.isNotEmpty()
+            )
+
+        val insights = computeInsights(sortedAll)
+        val belowMin = sortedAll.count { it.matchScore < minScore }
+
+        TodayUiState(
+            userName = profile?.fullName.orEmpty(),
+            hasResumeOrRoles = hasResume,
+            jobs = visibleHomeJobs,
+            totalAllJobsCount = sortedAll.size,
+            belowMinCount = belowMin,
+            strongMatchesCount = sortedAll.count { it.matchScore >= 80 },
+            aboveMinCount = sortedAll.count { it.matchScore >= minScore },
+            topScore = sortedAll.maxOfOrNull { it.matchScore } ?: 0,
+            draftsReadyCount = base.tailored.count { !it.isApproved },
+            pendingTasksCount = base.tasks.count { !it.isCompleted },
+            minMatchScore = minScore,
+            demoModeEnabled = settings.demoModeEnabled,
+            runLogs = base.logs,
+            refreshProgress = progress,
+            insights = insights,
+            isRefreshing = progress.isRefreshing,
+            refreshMessage = manualMsg ?: progress.summaryMessage
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = TodayUiState()
+        )
+
+    private fun computeInsights(jobs: List<JobPosting>): HomeInsightsSummary {
+        if (jobs.isEmpty()) return HomeInsightsSummary()
+        val strong = jobs.count { it.scoreBand == ScoreBand.STRONG }
+        val good = jobs.count { it.scoreBand == ScoreBand.GOOD }
+        val weak = jobs.count { it.scoreBand == ScoreBand.WEAK }
+
+        val perDay = jobs.groupBy { job ->
+            Instant.ofEpochMilli(job.postedAtEpochMs)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+        }.entries
+            .sortedByDescending { it.key }
+            .take(5)
+            .map { it.key.format(fmt) to it.value.size }
+
+        val missing = jobs.flatMap { it.missingSkills }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(6)
+            .map { it.key to it.value }
+
+        return HomeInsightsSummary(
+            totalJobs = jobs.size,
+            strongCount = strong,
+            goodCount = good,
+            weakCount = weak,
+            jobsPerDay = perDay,
+            topMissingSkills = missing
+        )
+    }
+
+    fun refreshNow() {
+        localMessage.value = null
+        jobRepository.triggerInteractiveRefresh()
+    }
+
+    fun cancelRefresh() {
+        jobRepository.cancelInteractiveRefresh()
+        localMessage.value = "Refresh cancelled"
     }
 
     fun loadDemoData() {
         viewModelScope.launch {
-            isRefreshing.value = true
+            localMessage.value = null
             jobRepository.enableDemoModeAndSeed()
-            isRefreshing.value = false
-            refreshMessage.value = "Demo Mode enabled"
+            localMessage.value = "Demo Mode enabled"
+        }
+    }
+
+    fun toggleSave(job: JobPosting) {
+        viewModelScope.launch {
+            val next = if (job.trackerStatus == TrackerStatus.SAVED) null else TrackerStatus.SAVED
+            jobRepository.updateTrackerStatus(job.id, next)
         }
     }
 
     fun clearMessage() {
-        refreshMessage.value = null
+        localMessage.value = null
     }
 }

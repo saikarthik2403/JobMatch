@@ -22,9 +22,34 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val ksPath = System.getenv("JOBMATCH_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val ksPassword = System.getenv("JOBMATCH_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val ksAlias = System.getenv("JOBMATCH_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val ksKeyPassword = System.getenv("JOBMATCH_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val hasStableSigning = ksPath != null && ksPassword != null && ksAlias != null && ksKeyPassword != null && file(ksPath).exists()
+
+    signingConfigs {
+        if (hasStableSigning) {
+            create("stable") {
+                storeFile = file(ksPath!!)
+                storePassword = ksPassword
+                keyAlias = ksAlias
+                keyPassword = ksKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -122,4 +147,9 @@ dependencies {
     testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.okhttp.mockwebserver)
+
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }

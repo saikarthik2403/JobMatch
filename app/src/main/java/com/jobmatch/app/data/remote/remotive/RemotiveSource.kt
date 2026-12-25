@@ -79,22 +79,31 @@ class RemotiveSource @Inject constructor(
 
     override val sourceType: JobSourceType = JobSourceType.REMOTIVE
 
-    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult {
+    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val settings = preferencesRepository.settingsFlow.first()
         if (!settings.remotiveEnabled) {
-            return JobSourceFetchResult(sourceType, "Remotive", emptyList(), skippedReason = "Disabled in Settings")
+            return@withContext JobSourceFetchResult(sourceType, "Remotive", emptyList(), skippedReason = "Disabled in Settings")
         }
         if (!preferencesRepository.canConsumeDailyQuota(JobSourceType.REMOTIVE, MAX_DAILY_CALLS)) {
-            return JobSourceFetchResult(sourceType, "Remotive", emptyList(), skippedReason = "Daily 4-fetch limit reached")
+            return@withContext JobSourceFetchResult(sourceType, "Remotive", emptyList(), skippedReason = "Daily 4-fetch limit reached")
         }
 
-        return runCatching {
+        try {
             val resp = api.fetchRemoteJobs(category = "software-dev", limit = 60)
             preferencesRepository.incrementDailyQuota(JobSourceType.REMOTIVE, 1)
             val now = System.currentTimeMillis()
-            val jobs = resp.jobs.map { RemotiveMapper.toDomain(it, now) }
-            JobSourceFetchResult(sourceType, "Remotive", jobs)
-        }.getOrElse { err ->
+            val jobs = resp.jobs.take(60).map { RemotiveMapper.toDomain(it, now) }
+            val filtered = (resp.jobs.size - jobs.size).coerceAtLeast(0)
+            JobSourceFetchResult(
+                source = sourceType,
+                sourceLabel = "Remotive",
+                jobs = jobs,
+                rawFetchedCount = resp.jobs.size,
+                filteredOutCount = filtered
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
             JobSourceFetchResult(
                 source = sourceType,
                 sourceLabel = "Remotive",

@@ -8,7 +8,14 @@ import com.jobmatch.app.data.remote.JobSourceFetchResult
 import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.JobSourceType
 import com.jobmatch.app.domain.model.WorkMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import retrofit2.http.GET
 import retrofit2.http.Path
@@ -106,39 +113,56 @@ class AshbySource @Inject constructor(
 
     override val sourceType: JobSourceType = JobSourceType.ASHBY
 
-    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult {
+    override suspend fun fetchJobs(query: JobQuery): JobSourceFetchResult = withContext(Dispatchers.IO) {
         val settings = preferencesRepository.settingsFlow.first()
         if (!settings.ashbyEnabled) {
-            return JobSourceFetchResult(sourceType, "Ashby", emptyList(), skippedReason = "Disabled in Settings")
+            return@withContext JobSourceFetchResult(sourceType, "Ashby", emptyList(), skippedReason = "Disabled in Settings")
         }
         val boards = settings.companyBoards.filter { it.ats == JobSourceType.ASHBY && it.enabled }
         if (boards.isEmpty()) {
-            return JobSourceFetchResult(sourceType, "Ashby", emptyList(), skippedReason = "No enabled boards")
+            return@withContext JobSourceFetchResult(sourceType, "Ashby", emptyList(), skippedReason = "No enabled boards")
         }
 
-        val collected = mutableListOf<JobPosting>()
-        val errors = mutableListOf<String>()
         val now = System.currentTimeMillis()
-        for (board in boards) {
-            runCatching {
-                val resp = api.fetchBoard(board.slug, includeCompensation = true)
-                collected.addAll(
-                    resp.jobs.filter { it.isListed != false }
-                        .map { AshbyMapper.toDomain(it, board.slug, board.displayName, now) }
-                )
-            }.onFailure { err ->
-                errors.add("${board.displayName}: ${err.message}")
-            }
+        val results = coroutineScope {
+            boards.map { board ->
+                async {
+                    try {
+                        withTimeout(PER_BOARD_TIMEOUT_MS) {
+                            val resp = api.fetchBoard(board.slug, includeCompensation = true)
+                            val listed = resp.jobs.filter { it.isListed != false }.take(MAX_JOBS_PER_BOARD)
+                            val mapped = listed.map { AshbyMapper.toDomain(it, board.slug, board.displayName, now) }
+                            Triple(mapped, resp.jobs.size, null as String?)
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (err: Exception) {
+                        Triple(emptyList(), 0, "${board.displayName}: ${err.message}")
+                    }
+                }
+            }.awaitAll()
         }
-        return JobSourceFetchResult(
+
+        val collected = results.flatMap { it.first }
+        val rawFetched = results.sumOf { it.second }
+        val errors = results.mapNotNull { it.third }
+        val capped = collected.sortedByDescending { it.postedAtEpochMs }.take(MAX_JOBS_TOTAL)
+        val filteredOut = (rawFetched - capped.size).coerceAtLeast(0)
+
+        JobSourceFetchResult(
             source = sourceType,
             sourceLabel = "Ashby",
-            jobs = collected,
-            errorMessage = if (collected.isEmpty() && errors.isNotEmpty()) errors.joinToString("; ") else null
+            jobs = capped,
+            errorMessage = if (capped.isEmpty() && errors.isNotEmpty()) errors.joinToString("; ") else null,
+            rawFetchedCount = rawFetched,
+            filteredOutCount = filteredOut
         )
     }
 
     companion object {
         const val BASE_URL = "https://api.ashbyhq.com/"
+        const val MAX_JOBS_PER_BOARD = 25
+        const val MAX_JOBS_TOTAL = 80
+        private const val PER_BOARD_TIMEOUT_MS = 15_000L
     }
 }

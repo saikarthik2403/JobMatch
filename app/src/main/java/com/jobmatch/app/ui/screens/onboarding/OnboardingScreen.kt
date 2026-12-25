@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -75,6 +76,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -82,7 +84,7 @@ fun OnboardingScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 JobMatchLogo(size = 48.dp)
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Welcome to JobMatch",
                         style = MaterialTheme.typography.headlineMedium
@@ -125,7 +127,11 @@ fun OnboardingScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 OutlinedButton(
                     onClick = {
                         filePicker.launch(
@@ -136,8 +142,7 @@ fun OnboardingScreen(
                             )
                         )
                     },
-                    enabled = !state.isLoading,
-                    modifier = Modifier.weight(1f)
+                    enabled = !state.isLoading
                 ) {
                     Icon(Icons.Outlined.UploadFile, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
@@ -145,8 +150,7 @@ fun OnboardingScreen(
                 }
                 OutlinedButton(
                     onClick = viewModel::parseCurrentResumeText,
-                    enabled = !state.isLoading && state.resumeText.isNotBlank(),
-                    modifier = Modifier.weight(1f)
+                    enabled = !state.isLoading && state.resumeText.isNotBlank()
                 ) {
                     Text("Parse Pasted Text")
                 }

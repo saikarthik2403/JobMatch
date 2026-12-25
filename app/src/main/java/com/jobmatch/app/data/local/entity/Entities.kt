@@ -94,6 +94,7 @@ data class RunLogEntity(
     val sourceName: String,
     val fetchedCount: Int,
     val newSavedCount: Int,
+    val filteredOutCount: Int = 0,
     val status: String,
     val errorMessage: String?
 )

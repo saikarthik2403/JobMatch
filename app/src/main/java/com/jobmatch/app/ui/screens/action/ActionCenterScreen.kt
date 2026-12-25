@@ -2,17 +2,23 @@ package com.jobmatch.app.ui.screens.action
 
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -31,6 +37,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +57,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jobmatch.app.domain.model.AnswerBankEntry
 import com.jobmatch.app.ui.components.EmptyStateView
+import com.jobmatch.app.ui.theme.JobMatchCorners
+import com.jobmatch.app.ui.theme.JobMatchSpacing
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActionCenterScreen(
     onJobClick: (String) -> Unit,
@@ -70,13 +80,27 @@ fun ActionCenterScreen(
     var selectedTrackedJobId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(JobMatchSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.sm)
     ) {
         state.statusMessage?.let { msg ->
             item {
-                Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+                Surface(
+                    shape = RoundedCornerShape(JobMatchCorners.inner),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(JobMatchSpacing.sm)
+                    )
+                }
             }
         }
 
@@ -90,13 +114,14 @@ fun ActionCenterScreen(
             }
             items(state.reviewQueue, key = { "rq_${it.job.id}" }) { item ->
                 Card(
+                    shape = RoundedCornerShape(JobMatchCorners.card),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(JobMatchSpacing.md),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -106,11 +131,15 @@ fun ActionCenterScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Score ${item.job.matchScore}/100 • ${if (item.tailored.isApproved) "Approved" else "Draft ready for approval"}",
+                                text = "Score ${item.job.matchScore}/100 • ${if (item.tailored.isApproved) "Approved" else "Draft ready"}",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
-                        Button(onClick = { onJobClick(item.job.id) }) {
+                        Spacer(modifier = Modifier.width(JobMatchSpacing.xs))
+                        Button(
+                            onClick = { onJobClick(item.job.id) },
+                            shape = RoundedCornerShape(JobMatchCorners.button)
+                        ) {
                             Text("Review")
                         }
                     }
@@ -130,16 +159,21 @@ fun ActionCenterScreen(
             item {
                 EmptyStateView(
                     title = "No pending tasks",
-                    subtitle = "High-scoring matches and follow-ups will generate tasks here."
+                    subtitle = "High-scoring matches and follow-ups will generate action items here."
                 )
             }
         } else {
             items(state.tasks, key = { it.id }) { task ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(JobMatchCorners.card),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(JobMatchSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(
@@ -169,8 +203,16 @@ fun ActionCenterScreen(
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(JobMatchCorners.card),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(JobMatchSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(JobMatchSpacing.xs)
+                ) {
                     Text(
                         text = "Recruiter Reply Helper",
                         style = MaterialTheme.typography.titleMedium,
@@ -178,11 +220,11 @@ fun ActionCenterScreen(
                     )
                     Text(
                         text = "Paste a recruiter's email or message to draft a reply, update your tracker, or add an interview to your calendar.",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (state.trackedJobs.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             state.trackedJobs.take(3).forEach { tracked ->
                                 FilterChip(
                                     selected = selectedTrackedJobId == tracked.id,
@@ -221,7 +263,8 @@ fun ActionCenterScreen(
                     )
                     Button(
                         onClick = { viewModel.analyzeRecruiterMessage(recruiterMessage, replyRole, replyCompany) },
-                        enabled = recruiterMessage.isNotBlank() && !state.isAnalyzingReply
+                        enabled = recruiterMessage.isNotBlank() && !state.isAnalyzingReply,
+                        shape = RoundedCornerShape(JobMatchCorners.button)
                     ) {
                         Text(if (state.isAnalyzingReply) "Drafting..." else "Draft Reply & Detect Interview")
                     }
@@ -232,12 +275,12 @@ fun ActionCenterScreen(
                     state.replyAnalysis?.let { analysis ->
                         Text("Suggested Reply:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                         Text(analysis.draftReply, style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
                                 clipboard.setText(AnnotatedString(analysis.draftReply))
                                 copiedLabel = "Recruiter Reply"
                             }) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = null)
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Copy")
                             }
@@ -262,7 +305,7 @@ fun ActionCenterScreen(
                                     }
                                     runCatching { context.startActivity(calIntent) }
                                 }) {
-                                    Icon(Icons.Outlined.CalendarToday, contentDescription = null)
+                                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Add Interview")
                                 }
@@ -307,11 +350,16 @@ fun ActionCenterScreen(
         }
 
         items(state.answerBank, key = { it.id }) { entry ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(JobMatchCorners.card),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(JobMatchSpacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {

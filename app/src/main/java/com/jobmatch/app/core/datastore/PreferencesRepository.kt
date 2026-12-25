@@ -44,6 +44,10 @@ data class AppSettings(
     val hasGeminiKey: Boolean = false,
     val hasAdzunaKey: Boolean = false,
     val hasJSearchKey: Boolean = false,
+    val geminiKeyLast4: String = "",
+    val adzunaIdLast4: String = "",
+    val adzunaKeyLast4: String = "",
+    val jsearchKeyLast4: String = "",
     val companyBoards: List<CompanyBoardConfig> = DefaultVerifiedBoards.list
 )
 
@@ -109,6 +113,10 @@ class PreferencesRepository @Inject constructor(
             hasGeminiKey = !prefs[KEY_GEMINI_API_KEY].isNullOrBlank(),
             hasAdzunaKey = !prefs[KEY_ADZUNA_APP_ID].isNullOrBlank() && !prefs[KEY_ADZUNA_APP_KEY].isNullOrBlank(),
             hasJSearchKey = !prefs[KEY_JSEARCH_API_KEY].isNullOrBlank(),
+            geminiKeyLast4 = prefs[KEY_GEMINI_LAST4].orEmpty(),
+            adzunaIdLast4 = prefs[KEY_ADZUNA_ID_LAST4].orEmpty(),
+            adzunaKeyLast4 = prefs[KEY_ADZUNA_KEY_LAST4].orEmpty(),
+            jsearchKeyLast4 = prefs[KEY_JSEARCH_LAST4].orEmpty(),
             companyBoards = boards
         )
     }
@@ -156,9 +164,15 @@ class PreferencesRepository @Inject constructor(
     }
 
     suspend fun saveGeminiApiKey(key: String) {
+        val clean = key.trim()
         dataStore.edit {
-            if (key.isBlank()) it.remove(KEY_GEMINI_API_KEY)
-            else it[KEY_GEMINI_API_KEY] = secretCipher.encrypt(key.trim())
+            if (clean.isBlank()) {
+                it.remove(KEY_GEMINI_API_KEY)
+                it.remove(KEY_GEMINI_LAST4)
+            } else {
+                it[KEY_GEMINI_API_KEY] = secretCipher.encrypt(clean)
+                it[KEY_GEMINI_LAST4] = clean.takeLast(4)
+            }
         }
     }
 
@@ -168,13 +182,19 @@ class PreferencesRepository @Inject constructor(
     }
 
     suspend fun saveAdzunaCredentials(appId: String, appKey: String) {
+        val cleanId = appId.trim()
+        val cleanKey = appKey.trim()
         dataStore.edit {
-            if (appId.isBlank() || appKey.isBlank()) {
+            if (cleanId.isBlank() || cleanKey.isBlank()) {
                 it.remove(KEY_ADZUNA_APP_ID)
                 it.remove(KEY_ADZUNA_APP_KEY)
+                it.remove(KEY_ADZUNA_ID_LAST4)
+                it.remove(KEY_ADZUNA_KEY_LAST4)
             } else {
-                it[KEY_ADZUNA_APP_ID] = secretCipher.encrypt(appId.trim())
-                it[KEY_ADZUNA_APP_KEY] = secretCipher.encrypt(appKey.trim())
+                it[KEY_ADZUNA_APP_ID] = secretCipher.encrypt(cleanId)
+                it[KEY_ADZUNA_APP_KEY] = secretCipher.encrypt(cleanKey)
+                it[KEY_ADZUNA_ID_LAST4] = cleanId.takeLast(4)
+                it[KEY_ADZUNA_KEY_LAST4] = cleanKey.takeLast(4)
             }
         }
     }
@@ -187,9 +207,15 @@ class PreferencesRepository @Inject constructor(
     }
 
     suspend fun saveJSearchApiKey(key: String) {
+        val clean = key.trim()
         dataStore.edit {
-            if (key.isBlank()) it.remove(KEY_JSEARCH_API_KEY)
-            else it[KEY_JSEARCH_API_KEY] = secretCipher.encrypt(key.trim())
+            if (clean.isBlank()) {
+                it.remove(KEY_JSEARCH_API_KEY)
+                it.remove(KEY_JSEARCH_LAST4)
+            } else {
+                it[KEY_JSEARCH_API_KEY] = secretCipher.encrypt(clean)
+                it[KEY_JSEARCH_LAST4] = clean.takeLast(4)
+            }
         }
     }
 
@@ -251,5 +277,9 @@ class PreferencesRepository @Inject constructor(
         private val KEY_ADZUNA_APP_ID = stringPreferencesKey("enc_adzuna_app_id")
         private val KEY_ADZUNA_APP_KEY = stringPreferencesKey("enc_adzuna_app_key")
         private val KEY_JSEARCH_API_KEY = stringPreferencesKey("enc_jsearch_api_key")
+        private val KEY_GEMINI_LAST4 = stringPreferencesKey("last4_gemini_api_key")
+        private val KEY_ADZUNA_ID_LAST4 = stringPreferencesKey("last4_adzuna_app_id")
+        private val KEY_ADZUNA_KEY_LAST4 = stringPreferencesKey("last4_adzuna_app_key")
+        private val KEY_JSEARCH_LAST4 = stringPreferencesKey("last4_jsearch_api_key")
     }
 }

@@ -1,30 +1,37 @@
 package com.jobmatch.app.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Analytics
-import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -52,11 +59,10 @@ private data class BottomTab(
 )
 
 private val bottomTabs = listOf(
-    BottomTab(Routes.TODAY, "Today", Icons.Outlined.Today),
+    BottomTab(Routes.TODAY, "Home", Icons.Outlined.Home),
     BottomTab(Routes.ALL_JOBS, "Jobs", Icons.Outlined.WorkOutline),
-    BottomTab(Routes.ACTION_CENTER, "Action", Icons.Outlined.Checklist),
     BottomTab(Routes.TRACKER, "Tracker", Icons.Outlined.ViewKanban),
-    BottomTab(Routes.INSIGHTS, "Insights", Icons.Outlined.Analytics)
+    BottomTab(Routes.ACTION_CENTER, "Actions", Icons.Outlined.Bolt)
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,15 +78,22 @@ fun JobMatchNavHost(
     val showChrome = currentRoute in bottomTabs.map { it.route }
 
     Scaffold(
+        contentWindowInsets = if (showChrome) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         topBar = {
             if (showChrome) {
                 val title = bottomTabs.firstOrNull { it.route == currentRoute }?.label ?: "JobMatch"
                 TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             JobMatchLogo(size = 28.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (currentRoute == Routes.TODAY) "JobMatch" else title)
+                            Text(
+                                text = if (currentRoute == Routes.TODAY) "JobMatch" else title,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     },
                     actions = {
@@ -96,7 +109,9 @@ fun JobMatchNavHost(
         },
         bottomBar = {
             if (showChrome) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
                     bottomTabs.forEach { tab ->
                         val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
                         NavigationBarItem(
@@ -111,7 +126,7 @@ fun JobMatchNavHost(
                                 }
                             },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
+                            label = { Text(tab.label, maxLines = 1) }
                         )
                     }
                 }
@@ -121,7 +136,9 @@ fun JobMatchNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
-            modifier = Modifier.padding(padding)
+            modifier = if (showChrome) Modifier.padding(padding) else Modifier,
+            enterTransition = { fadeIn(animationSpec = tween(180)) },
+            exitTransition = { fadeOut(animationSpec = tween(150)) }
         ) {
             composable(Routes.ONBOARDING) {
                 OnboardingScreen(
@@ -135,7 +152,21 @@ fun JobMatchNavHost(
             composable(Routes.TODAY) {
                 TodayScreen(
                     onJobClick = { jobId -> navController.navigate(Routes.jobDetail(jobId)) },
-                    onOpenActionCenter = { navController.navigate(Routes.ACTION_CENTER) }
+                    onOpenActionCenter = {
+                        navController.navigate(Routes.ACTION_CENTER) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onOpenProfile = { navController.navigate(Routes.PROFILE) },
+                    onOpenAllJobs = {
+                        navController.navigate(Routes.ALL_JOBS) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
                 )
             }
             composable(Routes.ALL_JOBS) {

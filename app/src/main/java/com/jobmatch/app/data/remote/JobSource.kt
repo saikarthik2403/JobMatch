@@ -34,7 +34,9 @@ data class JobSourceFetchResult(
     val sourceLabel: String,
     val jobs: List<JobPosting>,
     val skippedReason: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val rawFetchedCount: Int = jobs.size,
+    val filteredOutCount: Int = 0
 )
 
 interface JobSource {

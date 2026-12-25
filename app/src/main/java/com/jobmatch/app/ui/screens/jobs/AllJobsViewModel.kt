@@ -7,12 +7,15 @@ import com.jobmatch.app.domain.model.JobPosting
 import com.jobmatch.app.domain.model.JobSourceType
 import com.jobmatch.app.domain.model.WorkMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class JobSortOption(val label: String) {
@@ -40,7 +43,7 @@ data class AllJobsUiState(
 
 @HiltViewModel
 class AllJobsViewModel @Inject constructor(
-    jobRepository: JobRepository
+    private val jobRepository: JobRepository
 ) : ViewModel() {
 
     private val filterFlow = MutableStateFlow(JobFilterState())
@@ -81,11 +84,13 @@ class AllJobsViewModel @Inject constructor(
             totalCount = allJobs.size,
             filter = filter
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AllJobsUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = AllJobsUiState()
+        )
 
     fun setQuery(q: String) = filterFlow.update { it.copy(query = q) }
     fun setMinScore(score: Int) = filterFlow.update { it.copy(minScore = score) }
@@ -96,4 +101,12 @@ class AllJobsViewModel @Inject constructor(
     fun setMaxExperience(years: Int?) = filterFlow.update { it.copy(maxExperienceYears = years) }
     fun setSort(sort: JobSortOption) = filterFlow.update { it.copy(sortOption = sort) }
     fun clearFilters() = filterFlow.update { JobFilterState(query = it.query) }
+
+    fun toggleSave(job: JobPosting) {
+        viewModelScope.launch {
+            val next = if (job.trackerStatus == com.jobmatch.app.domain.model.TrackerStatus.SAVED) null
+            else com.jobmatch.app.domain.model.TrackerStatus.SAVED
+            jobRepository.updateTrackerStatus(job.id, next)
+        }
+    }
 }

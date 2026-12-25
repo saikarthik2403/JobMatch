@@ -156,8 +156,37 @@ data class RunLogEntry(
     val sourceName: String,
     val fetchedCount: Int,
     val newSavedCount: Int,
+    val filteredOutCount: Int = 0,
     val status: String,
     val errorMessage: String? = null
+)
+
+enum class SyncPhase {
+    PENDING,
+    FETCHING,
+    DONE,
+    SKIPPED,
+    TIMED_OUT,
+    ERROR,
+    CANCELLED
+}
+
+data class SourceSyncProgress(
+    val source: JobSourceType,
+    val label: String,
+    val phase: SyncPhase = SyncPhase.PENDING,
+    val fetchedCount: Int = 0,
+    val savedCount: Int = 0,
+    val filteredOutCount: Int = 0,
+    val message: String? = null
+)
+
+data class RefreshProgressState(
+    val isRefreshing: Boolean = false,
+    val isAiScoringInBackground: Boolean = false,
+    val aiStatusMessage: String? = null,
+    val sourceProgress: List<SourceSyncProgress> = emptyList(),
+    val summaryMessage: String? = null
 )
 
 data class TailoredApplication(

@@ -178,6 +178,7 @@ object EntityMappers {
         sourceName = sourceName,
         fetchedCount = fetchedCount,
         newSavedCount = newSavedCount,
+        filteredOutCount = filteredOutCount,
         status = status,
         errorMessage = errorMessage
     )

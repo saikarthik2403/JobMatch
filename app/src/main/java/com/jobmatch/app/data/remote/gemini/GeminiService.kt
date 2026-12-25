@@ -39,57 +39,74 @@ class GeminiService @Inject constructor(
 ) {
     internal var backoffDelayProvider: suspend (Long) -> Unit = { ms -> delay(ms) }
 
-    suspend fun listFreeTierModels(apiKey: String): Result<List<GeminiModelOption>> = runCatching {
-        val resp = api.listModels(apiKey.trim())
-        if (!resp.isSuccessful) {
-            error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(200) ?: "Unable to list models"}")
-        }
-        val models = resp.body()?.models.orEmpty()
-        models
-            .filter { info ->
-                val id = info.name.removePrefix("models/").lowercase()
-                info.supportedGenerationMethods.contains("generateContent") &&
-                    id.startsWith("gemini-") &&
-                    (id.contains("flash") || id.contains("lite") || id.contains("hydrogen") || id.contains("helium") || id.contains("neon") || id.contains("2.5-pro")) &&
-                    !id.contains("tts") &&
-                    !id.contains("image") &&
-                    !id.contains("audio") &&
-                    !id.contains("robotics") &&
-                    !id.contains("computer-use") &&
-                    !id.contains("live")
-            }
-            .map { info ->
-                val id = info.name.removePrefix("models/")
-                GeminiModelOption(
-                    modelId = id,
-                    displayName = info.displayName.ifBlank { id },
-                    description = info.description
+    suspend fun listFreeTierModels(apiKey: String): Result<List<GeminiModelOption>> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val resp = api.listModels(apiKey.trim())
+            if (!resp.isSuccessful) {
+                return@withContext Result.failure(
+                    IllegalStateException("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(200) ?: "Unable to list models"}")
                 )
             }
-            .distinctBy { it.modelId }
+            val models = resp.body()?.models.orEmpty()
+            val mapped = models
+                .filter { info ->
+                    val id = info.name.removePrefix("models/").lowercase()
+                    info.supportedGenerationMethods.contains("generateContent") &&
+                        id.startsWith("gemini-") &&
+                        (id.contains("flash") || id.contains("lite") || id.contains("hydrogen") || id.contains("helium") || id.contains("neon") || id.contains("2.5-pro")) &&
+                        !id.contains("tts") &&
+                        !id.contains("image") &&
+                        !id.contains("audio") &&
+                        !id.contains("robotics") &&
+                        !id.contains("computer-use") &&
+                        !id.contains("live")
+                }
+                .map { info ->
+                    val id = info.name.removePrefix("models/")
+                    GeminiModelOption(
+                        modelId = id,
+                        displayName = info.displayName.ifBlank { id },
+                        description = info.description
+                    )
+                }
+                .distinctBy { it.modelId }
+            Result.success(mapped)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            Result.failure(err)
+        }
     }
 
-    suspend fun testConnection(apiKey: String, model: String): Result<String> = runCatching {
-        val resp = api.generateContent(
-            model = model.removePrefix("models/"),
-            apiKey = apiKey.trim(),
-            body = GeminiGenerateRequest(
-                contents = listOf(
-                    GeminiContent(
-                        role = "user",
-                        parts = listOf(GeminiPart("Reply with JSON {\"status\":\"ok\"}"))
+    suspend fun testConnection(apiKey: String, model: String): Result<String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val resp = api.generateContent(
+                model = model.removePrefix("models/"),
+                apiKey = apiKey.trim(),
+                body = GeminiGenerateRequest(
+                    contents = listOf(
+                        GeminiContent(
+                            role = "user",
+                            parts = listOf(GeminiPart("Reply with JSON {\"status\":\"ok\"}"))
+                        )
+                    ),
+                    generationConfig = GeminiGenerationConfig(
+                        temperature = 0.0,
+                        responseMimeType = "application/json"
                     )
-                ),
-                generationConfig = GeminiGenerationConfig(
-                    temperature = 0.0,
-                    responseMimeType = "application/json"
                 )
             )
-        )
-        if (!resp.isSuccessful) {
-            error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(200) ?: "Connection test failed"}")
+            if (!resp.isSuccessful) {
+                return@withContext Result.failure(
+                    IllegalStateException("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(200) ?: "Connection test failed"}")
+                )
+            }
+            Result.success("Gemini $model responded OK")
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (err: Exception) {
+            Result.failure(err)
         }
-        "Gemini $model responded OK"
     }
 
     suspend fun extractResumeFactsOnce(
@@ -144,9 +161,9 @@ class GeminiService @Inject constructor(
         model: String,
         profile: UserProfile,
         jobs: List<JobPosting>
-    ): AiBatchOutcome {
+    ): AiBatchOutcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         if (apiKey.isBlank() || jobs.isEmpty()) {
-            return AiBatchOutcome.Failed("Missing Gemini API key or empty jobs")
+            return@withContext AiBatchOutcome.Failed("Missing Gemini API key or empty jobs")
         }
 
         val sanitizedResume = TextSanitizer.stripPiiForAi(
@@ -214,13 +231,13 @@ class GeminiService @Inject constructor(
             if (responseResult.isFailure) {
                 val err = responseResult.exceptionOrNull()
                 if (err is QuotaExhaustedException) {
-                    return if (resultMap.isNotEmpty()) {
+                    return@withContext if (resultMap.isNotEmpty()) {
                         AiBatchOutcome.Success(resultMap)
                     } else {
                         AiBatchOutcome.QuotaExceeded(err.message ?: "Gemini HTTP 429 quota exhausted")
                     }
                 }
-                return if (resultMap.isNotEmpty()) {
+                return@withContext if (resultMap.isNotEmpty()) {
                     AiBatchOutcome.Success(resultMap)
                 } else {
                     AiBatchOutcome.Failed(err?.message ?: "Gemini extraction failed")
@@ -248,7 +265,7 @@ class GeminiService @Inject constructor(
             }
         }
 
-        return AiBatchOutcome.Success(resultMap)
+        AiBatchOutcome.Success(resultMap)
     }
 
     suspend fun generateStructuredJson(
@@ -274,14 +291,16 @@ class GeminiService @Inject constructor(
         model: String,
         apiKey: String,
         request: GeminiGenerateRequest
-    ): Result<String> {
+    ): Result<String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val cleanModel = model.removePrefix("models/")
         var delayMs = 1_000L
         repeat(MAX_RETRIES_ON_429 + 1) { attempt ->
-            val resp = runCatching {
+            val resp = try {
                 api.generateContent(cleanModel, apiKey.trim(), request)
-            }.getOrElse { err ->
-                return Result.failure(err)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Exception) {
+                return@withContext Result.failure(err)
             }
 
             if (resp.isSuccessful) {
@@ -289,9 +308,9 @@ class GeminiService @Inject constructor(
                     ?.content?.parts?.firstOrNull()?.text
                     ?.trim()
                 if (!text.isNullOrBlank()) {
-                    return Result.success(text)
+                    return@withContext Result.success(text)
                 }
-                return Result.failure(IllegalStateException("Gemini returned empty response body"))
+                return@withContext Result.failure(IllegalStateException("Gemini returned empty response body"))
             }
 
             if (resp.code() == 429) {
@@ -299,14 +318,14 @@ class GeminiService @Inject constructor(
                     backoffDelayProvider(delayMs)
                     delayMs *= 2
                 } else {
-                    return Result.failure(QuotaExhaustedException("Gemini quota exceeded (HTTP 429)"))
+                    return@withContext Result.failure(QuotaExhaustedException("Gemini quota exceeded (HTTP 429)"))
                 }
             } else {
                 val errBody = resp.errorBody()?.string()?.take(240).orEmpty()
-                return Result.failure(IllegalStateException("Gemini HTTP ${resp.code()}: $errBody"))
+                return@withContext Result.failure(IllegalStateException("Gemini HTTP ${resp.code()}: $errBody"))
             }
         }
-        return Result.failure(QuotaExhaustedException("Gemini quota exceeded (HTTP 429)"))
+        Result.failure(QuotaExhaustedException("Gemini quota exceeded (HTTP 429)"))
     }
 
     private fun jobCacheKey(job: JobPosting, model: String): String =
