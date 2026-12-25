@@ -14,7 +14,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -89,6 +91,7 @@ class EmulatorScreensCaptureTest {
             currentStep = "04_home_insights"
             Log.i(TAG, "Step 4: Scrolling Home to Insights")
             composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Most Frequently Missing Skills"))
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
             saveScreenshot(outDir, "04_home_insights.png")
 
@@ -167,6 +170,10 @@ class EmulatorScreensCaptureTest {
             }
             composeRule.waitForIdle()
             saveScreenshot(outDir, "13_settings_keys.png")
+
+            composeRule.onNodeWithText("Dark").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            saveScreenshot(outDir, "14_settings_dark.png")
         } catch (t: Throwable) {
             Log.e(TAG, "Failed at step $currentStep", t)
             runCatching { composeRule.onRoot(useUnmergedTree = true).printToLog("JobMatchTree") }

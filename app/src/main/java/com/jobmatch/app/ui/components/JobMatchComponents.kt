@@ -527,7 +527,9 @@ fun MetricBarRow(metric: MetricScore, modifier: Modifier = Modifier) {
                 .height(8.dp)
                 .clip(RoundedCornerShape(JobMatchCorners.pill)),
             color = if (metric.stated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            gapSize = 0.dp,
+            drawStopIndicator = {}
         )
         if (metric.note.isNotBlank()) {
             Spacer(modifier = Modifier.height(4.dp))

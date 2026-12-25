@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -175,12 +176,6 @@ fun TodayScreen(
                             Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Run log")
-                        }
-
-                        if (state.pendingTasksCount > 0) {
-                            TextButton(onClick = onOpenActionCenter) {
-                                Text("Tasks (${state.pendingTasksCount})")
-                            }
                         }
                     }
 
@@ -536,13 +531,17 @@ private fun HomeInsightsSection(insights: HomeInsightsSummary) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(day, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(56.dp))
+                        Text(day, style = MaterialTheme.typography.bodySmall, modifier = Modifier.widthIn(min = 56.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         LinearProgressIndicator(
                             progress = { count.toFloat() / maxPerDay.toFloat() },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(6.dp)
-                                .clip(RoundedCornerShape(JobMatchCorners.pill))
+                                .clip(RoundedCornerShape(JobMatchCorners.pill)),
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("$count", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -590,7 +589,9 @@ private fun DistributionBar(
                 .height(8.dp)
                 .clip(RoundedCornerShape(JobMatchCorners.pill)),
             color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            gapSize = 0.dp,
+            drawStopIndicator = {}
         )
     }
 }

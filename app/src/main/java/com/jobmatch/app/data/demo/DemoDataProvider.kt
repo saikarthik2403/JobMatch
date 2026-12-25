@@ -338,8 +338,8 @@ object DemoDataProvider {
 
     fun sampleActionTasks(now: Long = System.currentTimeMillis()): List<ActionTask> = listOf(
         ActionTask(
-            id = "task_1",
-            title = "Tailor resume for Senior Android Engineer at Groww",
+            id = "auto_tailor_demo_1",
+            title = "Tailor resume for Senior Android Engineer (Jetpack Compose) at Groww",
             subtitle = "92% match • Review AI/local suggestions & export PDF",
             type = ActionTaskType.TAILOR_RESUME,
             relatedJobId = "demo_1",
@@ -347,8 +347,8 @@ object DemoDataProvider {
             createdAtEpochMs = now
         ),
         ActionTask(
-            id = "task_2",
-            title = "Prepare referral message for CRED",
+            id = "auto_referral_demo_2",
+            title = "Find referrals at CRED",
             subtitle = "88% match • Open LinkedIn people search & draft message",
             type = ActionTaskType.PREPARE_REFERRAL,
             relatedJobId = "demo_2",
